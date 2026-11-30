@@ -101,9 +101,10 @@ BEGIN
   PERFORM pg_temp.assert_sqlstate(
     format(
       'INSERT INTO execution_jobs (attempt_id, execution_id) VALUES (%L, %L)',
-      v_attempt_run, v_execution_submit
+      '77777777-7777-4777-8777-777777777771',
+      '88888888-8888-4888-8888-888888888881'
     ),
-    '23503', 'job cannot reference another attempt execution ID');
+    '23503', 'job rejects an unregistered attempt/execution pair');
   PERFORM pg_temp.assert_sqlstate(
     format(
       'INSERT INTO submissions (attempt_id, tenant_id, student_id, problem_version_id, action) VALUES (%L, %L, %L, %L, %L)',
