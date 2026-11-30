@@ -159,8 +159,8 @@ retry_payload="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT payload FROM m1_concurrenc
 echo "PASS: non-cooperating unique conflict is rejected and fresh retry reads winner"
 
 # Confirm the isolation level required by the design is available and active.
-isolation="$(psql -v ON_ERROR_STOP=1 -Atc "BEGIN ISOLATION LEVEL READ COMMITTED; SHOW transaction_isolation; COMMIT" | tail -n 1)"
-[[ "$isolation" == "read committed" ]] || { echo "Unexpected isolation level: $isolation"; exit 1; }
+isolation="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT current_setting('transaction_isolation')")"
+[[ "$isolation" == "read committed" ]] || { echo "Unexpected default isolation level: $isolation"; exit 1; }
 echo "PASS: concurrency scenarios execute under READ COMMITTED"
 
 psql -v ON_ERROR_STOP=1 -c "DROP TABLE m1_concurrency_outcomes, m1_concurrency_probe;"
