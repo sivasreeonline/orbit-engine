@@ -203,6 +203,8 @@ jobs:
           SQL
 
       - name: Smoke test local Worker health endpoint
+        env:
+          CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE: postgresql://postgres:postgres@127.0.0.1:5432/sky_high_test
         run: |
           set -euo pipefail
           npx wrangler dev --local --ip 127.0.0.1 --port 8787 > /tmp/sky-high-api-worker.log 2>&1 &
