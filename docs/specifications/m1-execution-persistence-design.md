@@ -106,7 +106,6 @@ CREATE TABLE execution_jobs (
   FOREIGN KEY (attempt_id, execution_id)
     REFERENCES execution_attempts (id, execution_id)
     ON DELETE RESTRICT,
-  UNIQUE (id, attempt_id, execution_id)
 );
 
 CREATE TABLE submissions (
@@ -166,7 +165,6 @@ CREATE TABLE outbox_events (
   aggregate_type varchar(40) NOT NULL CHECK (aggregate_type = 'execution_attempt'),
   aggregate_id uuid NOT NULL
     REFERENCES execution_attempts(id) ON DELETE RESTRICT,
-  payload jsonb NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
 
   UNIQUE (event_type, aggregate_id),
@@ -187,13 +185,13 @@ No `MATCH PARTIAL` is used; PostgreSQL does not implement it. The nullable submi
 
 The submission FK includes `action='SUBMIT'`, so a submission cannot reference a RUN attempt. The attempt-to-snapshot FK includes all ownership and problem-version scope columns, so an attempt cannot point at another student's/tenant's snapshot or a snapshot for another problem version. The job's composite FK proves that its execution ID is the attempt's execution ID; no trigger is needed for that relationship.
 
-The schema intentionally does not create a UNIQUE constraint on `(tenant_id, student_id, problem_version_id, source_sha256)`. Hash equality alone is not proof of source-byte equality.
+The schema intentionally does not create a UNIQUE constraint on `(tenant_id, student_id, problem_version_id, source_sha256)`. Hash equality alone is not proof of source-byte equality. API code must calculate SHA-256 over the exact stored UTF-8 bytes and must not normalize line endings, Unicode normalization forms, or trailing newlines before storing/hashing.
 
 ### 3.3 Immutability
 
 Install BEFORE UPDATE OR DELETE triggers on `code_snapshots`, `execution_attempts` and `submissions` that unconditionally raise SQLSTATE `55000`. Do not allow even no-op updates. These tables are append-only evidence.
 
-Treat `idempotency_keys` and `outbox_events` as append-only in this slice as well. The later publisher slice must define a separately reviewed outbox delivery/lease model rather than silently mutating this initial event record.
+Treat `idempotency_keys` and `outbox_events` as append-only in this slice as well: install unconditional BEFORE UPDATE OR DELETE rejection triggers on both. The later publisher slice must define a separately reviewed delivery/lease model (prefer a separate delivery-state table or a deliberate migration) rather than silently mutating this immutable event record.
 
 `execution_jobs` is the only table in this six-table model intended to gain lifecycle updates in a later queue-orchestration slice. In this M1 persistence slice, only `QUEUED` is permitted; no publisher/consumer states are added here.
 
@@ -228,7 +226,7 @@ On replay, a fingerprint match is a fast check, not mathematical proof of byte e
 
 ### 4.3 Race-safe transaction algorithm
 
-Use a deterministic signed 64-bit advisory-lock key derived from SHA-256 of the idempotency scope tuple (tenant UUID, student UUID, action, client key). Acquire `pg_advisory_xact_lock` inside the transaction before looking up the key. A 64-bit hash collision can only cause unnecessary serialization; the unique constraint remains the correctness backstop.
+Use a deterministic signed 64-bit advisory-lock key derived as follows: SHA-256 over `skyhigh.idempotency-lock.v1\\0`, tenant UUID bytes (16), student UUID bytes (16), action enum byte (`RUN=0x01`, `SUBMIT=0x02`), then client key UTF-8 bytes prefixed by an unsigned 32-bit big-endian byte length. Interpret the first eight digest bytes as a signed two's-complement 64-bit big-endian integer and pass that bigint to `pg_advisory_xact_lock`. Acquire the transaction-scoped lock before looking up the key. A 64-bit hash collision can only cause unnecessary serialization; the unique constraint remains the correctness backstop.
 
 Transaction:
 
@@ -243,7 +241,7 @@ Transaction:
 7. INSERT the immutable execution attempt referencing that snapshot.
 8. INSERT one execution job with the attempt's exact `execution_id`.
 9. For SUBMIT only, INSERT the submission referencing the SUBMIT attempt.
-10. INSERT the outbox event with `aggregate_id = attempt.id` and identifier-only payload, e.g. `{"schemaVersion":1,"attemptId":"...","executionId":"..."}`.
+10. INSERT the outbox event with `aggregate_id = attempt.id`. Do not duplicate attempt/execution identifiers in a JSON payload; the publisher later projects them from the immutable attempt and its job.
 11. INSERT the completed idempotency row referencing the attempt and, for SUBMIT, the submission.
 12. COMMIT; only after commit return HTTP 202.
 
@@ -258,16 +256,16 @@ The advisory lock serializes cooperating requests for the same key. The unique c
 - Repeating the same key and same semantic request returns the same identifiers; it does not enqueue a second logical attempt.
 - Repeating the same key with any changed semantic field or source bytes returns 409.
 - Missing/invalid authentication fails closed. Do not introduce a bypass because identity-provider integration is unresolved (D-019).
-- The API validates the authenticated principal's tenant/student IDs, problem-version visibility, allowed language/runtime, and UTF-8 byte count. Client-supplied tenant/student identifiers are not trusted.
+- The API validates the authenticated principal's tenant/student IDs, problem-version visibility, allowed language/runtime, and UTF-8 byte count. Require a non-empty, bounded `Idempotency-Key` value (maximum 255 UTF-8 bytes); reject whitespace-only values. Normalize the action and language enum values before fingerprinting. Runtime version must match a server-approved pinned runtime configuration, not an arbitrary client-selected image or digest. Client-supplied tenant/student identifiers are not trusted.
 - A 202 response means durable acceptance only. It is not a verdict and does not imply compilation/execution has begun or completed.
 - No final result is replayed from this schema because result persistence is outside this slice.
 
 ## 6. Outbox contract and later boundary
 
-The transaction writes exactly one logical `execution.requested` event per attempt. `UNIQUE(event_type, aggregate_id)` is meaningful logical deduplication; adding a timestamp to that key would defeat deduplication.
+The transaction writes exactly one logical `execution.requested` event per attempt. `UNIQUE(event_type, aggregate_id)` is meaningful logical deduplication; adding a timestamp to that key would defeat deduplication. The event's aggregate ID is the attempt ID. The event row is immutable and contains no denormalized JSON identifiers; the publisher joins the attempt/job rows when it constructs the queue message.
 
-Payload contains only schema version, attempt ID and execution ID. The database is authoritative; the queue is a delivery mechanism. A later slice must design:
-- atomic outbox claiming/leases and publisher crash recovery;
+The outbox row stores the event type and canonical attempt aggregate ID only. The later publisher reads the immutable attempt and its job to construct the identifier-only queue message (schema version, attempt ID and execution ID); this avoids storing a second, potentially inconsistent copy of those identifiers in JSON. The database is authoritative; the queue is a delivery mechanism. A later slice must design:
+- atomic outbox claiming/leases and publisher crash recovery, without mutating immutable event identity;
 - publish acknowledgement vs lease expiry;
 - at-least-once delivery and consumer idempotency;
 - retry/backoff and dead-letter policy (D-006);
@@ -301,7 +299,7 @@ Those behaviors are intentionally not implemented by this specification.
 - [ ] Transaction pseudocode uses valid PostgreSQL ordering and no ambiguous assignments.
 - [ ] Concurrent same-key requests produce one logical attempt; same request replays, different request conflicts.
 - [ ] A failed transaction leaves no orphan snapshot, attempt, job, submission, idempotency row or outbox event.
-- [ ] Queue payload is identifier-only; no publisher/consumer is implemented in this slice.
+- [ ] The outbox stores only canonical event identity; the later publisher derives the identifier-only queue message from the attempt/job rows; no publisher/consumer is implemented in this slice.
 - [ ] No migration, application code, tests, deployment or production sandbox approval is implied by this design document.
 
 ## 9. Implementation sequence after explicit approval
