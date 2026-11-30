@@ -17,6 +17,7 @@ on:
       - "apps/api/migrations/0001_problem_catalog.sql"
       - "apps/api/migrations/0002_seed_two_sum.sql"
       - "apps/api/tests/db/m1-execution-persistence-validation.sql"
+      - "apps/api/tests/db/m1-execution-persistence-concurrency.sh"
       - ".github/workflows/m1-postgres-validation.yml"
   workflow_dispatch:
 
