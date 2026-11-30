@@ -272,7 +272,6 @@ Transaction (use PostgreSQL `READ COMMITTED` isolation explicitly):
 5. If found, compare fingerprint version/digest and exact request fields/source bytes:
    - identical: COMMIT read-only transaction and return the original 202 response identifiers;
    - different: ROLLBACK and return 409 idempotency conflict.
-5. If absent, validate/lock the published problem-version authorization context as required by the API's transaction policy.
 6. INSERT a new code snapshot.
 7. INSERT the immutable execution attempt referencing that snapshot.
 8. INSERT one execution job with the attempt's exact `execution_id`.
@@ -298,9 +297,7 @@ There is no committed PENDING idempotency state: the key row is written last, in
 
 ## 6. Outbox contract and later boundary
 
-The transaction writes exactly one logical `execution.requested` event per attempt. `UNIQUE(event_type, aggregate_id)` is meaningful logical deduplication; adding a timestamp to that key would defeat deduplication. The event's aggregate ID is the attempt ID. The event row is immutable and contains no denormalized JSON identifiers; the publisher joins the attempt/job rows when it constructs the queue message.
-
-The outbox row stores the event type and canonical attempt aggregate ID only. The later publisher reads the immutable attempt and its job to construct the identifier-only queue message (schema version, attempt ID and execution ID); this avoids storing a second, potentially inconsistent copy of those identifiers in JSON. The database is authoritative; the queue is a delivery mechanism. A later slice must design:
+The transaction writes exactly one logical `execution.requested` event per attempt. `UNIQUE(event_type, aggregate_id)` is meaningful logical deduplication; adding a timestamp to that key would defeat deduplication. The event's aggregate ID is the attempt ID. The outbox row stores only the event type and canonical attempt aggregate ID, with no denormalized JSON identifiers. The later publisher joins the immutable attempt/job rows to construct the identifier-only queue message (schema version, attempt ID and execution ID). The database is authoritative; the queue is a delivery mechanism. A later slice must design:
 - atomic outbox claiming/leases and publisher crash recovery, without mutating immutable event identity;
 - publish acknowledgement vs lease expiry;
 - at-least-once delivery and consumer idempotency;
