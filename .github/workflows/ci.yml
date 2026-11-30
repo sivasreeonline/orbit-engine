@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   web:
-    name: Web typecheck, tests and build
+    name: Web typecheck, tests, build and runtime smoke
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -56,11 +56,37 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: Smoke test production preview server
+        run: |
+          set -euo pipefail
+          npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/sky-high-web-preview.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4173/ -o /tmp/sky-high-web-preview.html; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/sky-high-web-preview.log
+            echo "Web production preview failed to start"
+            exit 1
+          fi
+          grep -qi '<html' /tmp/sky-high-web-preview.html
+          echo "Web production preview served HTML successfully"
+
       - name: Dependency audit
         run: npm audit --audit-level=high
 
   api:
-    name: API typecheck, tests, migrations and dry-run deploy
+    name: API typecheck, tests, migrations, runtime smoke and dry-run deploy
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -175,6 +201,35 @@ jobs:
           END
           $block$;
           SQL
+
+      - name: Smoke test local Worker health endpoint
+        run: |
+          set -euo pipefail
+          npx wrangler dev --local --ip 127.0.0.1 --port 8787 > /tmp/sky-high-api-worker.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:8787/healthz -o /tmp/sky-high-api-health.json; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/sky-high-api-worker.log
+            echo "API Worker failed to start or /healthz did not respond"
+            exit 1
+          fi
+          grep -q '"status":"ok"' /tmp/sky-high-api-health.json
+          echo "API Worker started and /healthz responded successfully"
 
       - name: Worker deployment dry run
         run: npx wrangler deploy --dry-run
