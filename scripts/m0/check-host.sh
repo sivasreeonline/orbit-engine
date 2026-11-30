@@ -45,7 +45,7 @@ fi
 if command -v containerd >/dev/null 2>&1; then
   containerd_version=$(containerd --version 2>&1 || true)
   printf 'INFO  %s\n' "$containerd_version"
-  version=$(printf '%s' "$containerd_version" | grep -Eo 'v?[0-9]+\\.[0-9]+\\.[0-9]+' | tail -n1 | sed 's/^v//' || true)
+  version=$(printf '%s' "$containerd_version" | grep -Eo 'v?[0-9]+[.][0-9]+[.][0-9]+' | tail -n1 | sed 's/^v//' || true)
   if [[ -n "$version" ]]; then
     major=${version%%.*}
     if (( major >= 2 )); then pass "containerd ${version} meets gVisor's documented 2.0+ minimum";
