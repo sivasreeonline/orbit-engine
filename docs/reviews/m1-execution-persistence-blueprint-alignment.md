@@ -100,7 +100,7 @@ The database intentionally has no identity tables, and tenant/student IDs are op
 
 ## 6. Validation audit — what the current green checks prove
 
-The latest branch commit `8783304102c4d8c0d1915e25d7cc90603c587359` passed the repository CI, secret scan and the two M1 PostgreSQL workflow runs. The PostgreSQL suite executes the canonical DDL against PostgreSQL 17 after catalog migrations and checks relational constraints, catalog authorization fixtures, FK catalog shape, append-only guards, rollback, and test-only independent-connection lock/unique-conflict primitives.
+The code/test commit `8783304102c4d8c0d1915e25d7cc90603c587359` passed repository CI, secret scanning and both M1 PostgreSQL workflow runs (#53 and #54). The subsequent review-only documentation commit `79ce54c3fc5df0a42ffbbbdf8987cbb07356b8f0` did not change the DDL or test harness; M1 PostgreSQL run #55 also passed on that head, and secret scanning run #195 passed. CI run #3435 was still in progress when this review was written. The PostgreSQL suite executes the canonical DDL against PostgreSQL 17 after catalog migrations and checks relational constraints, catalog authorization fixtures, FK catalog shape, append-only guards, rollback, and test-only independent-connection lock/unique-conflict primitives.
 
 These results do **not** prove an application implementation, HTTP behavior, actual request fingerprint encoding, advisory-lock key encoding, identity-provider authorization, result lifecycle, queue publisher/consumer, runner isolation, retention compliance or end-to-end student evidence capture.
 
