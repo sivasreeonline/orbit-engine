@@ -141,7 +141,7 @@ END;
 $$;
 
 
-DO $
+DO $$
 DECLARE
   v_tenant uuid := '11111111-1111-4111-8111-111111111111';
   v_student uuid := '22222222-2222-4222-8222-222222222222';
@@ -241,7 +241,7 @@ BEGIN
 END;
 $;
 
-DO $
+DO $$
 DECLARE
   before_count bigint;
   after_count bigint;
