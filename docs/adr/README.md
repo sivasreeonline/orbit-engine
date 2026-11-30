@@ -9,7 +9,7 @@ ADRs capture decisions that constrain implementation. A decision marked Proposed
 | ADR-0003 | Modular monolith boundaries | Accepted |
 | ADR-0004 | Workers are API/control plane only | Accepted |
 | ADR-0005 | Neon is authoritative database | Accepted |
-| ADR-0006 | Queues plus transactional outbox | Accepted |
+| ADR-0006 | Queues plus transactional outbox | Accepted; execution-capacity interaction constrained by ADR-0018 |
 | ADR-0007 | Durable Objects only for coordination/live state | Accepted |
 | ADR-0008 | gVisor OCI sandbox candidate | Conditional on M0 |
 | ADR-0009 | Go execution runner | Accepted |
@@ -20,5 +20,6 @@ ADRs capture decisions that constrain implementation. A decision marked Proposed
 | ADR-0014 | Versioned asynchronous REST API | Accepted |
 | ADR-0015 | Console-mode problem contract for M1 | Accepted for initial slice |
 | ADR-0017 | Layered automated security scanning | Accepted |
+| ADR-0018 | Minimum 150 concurrent executions with no capacity queue | Requirement owner-confirmed; implementation architecture proposed |
 
 Review a decision before introducing a dependency or implementation that contradicts it.
