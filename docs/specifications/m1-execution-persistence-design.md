@@ -335,7 +335,39 @@ Those behaviors are intentionally not implemented by this specification.
 - [ ] The outbox stores only canonical event identity; the later publisher derives the identifier-only queue message from the attempt/job rows; no publisher/consumer is implemented in this slice.
 - [ ] No migration, application code, tests, deployment or production sandbox approval is implied by this design document.
 
-## 9. Implementation sequence after explicit approval
+## 9. Required PostgreSQL validation matrix
+
+Before this design is promoted from Proposed, validate the complete DDL and trigger definitions on the same PostgreSQL major version used by the project. Use a disposable database seeded with the existing problem catalog schema; do not point tests at production or a shared development database.
+
+| Case | Setup / operation | Required result |
+|---|---|---|
+| Schema creation | Apply the complete proposed schema to a clean database | All six tables, indexes, constraints and triggers are created |
+| FK target validity | Inspect `pg_constraint` and attempt representative inserts | Every FK is valid and targets the intended ordered unique key |
+| Snapshot scope | Create a snapshot for student A, then attempt an attempt for student B referencing it | FK violation |
+| Problem-version scope | Create snapshot for problem version A, then attempt referencing it as version B | FK violation |
+| Job execution identity | Create attempt with execution ID X, then job with same attempt and ID Y | FK violation |
+| Submission action | Create RUN attempt, then submission referencing it | FK violation |
+| Submission ownership | Create SUBMIT attempt for student A, then submission with student B | FK violation |
+| Idempotency RUN | Insert completed RUN key with null submission ID | Accepted |
+| Idempotency SUBMIT | Insert completed SUBMIT key referencing matching submission | Accepted |
+| Idempotency mismatch | SUBMIT key with null submission ID; RUN key with non-null submission ID | CHECK violation |
+| Source byte bound | Insert 200,000-byte and 200,001-byte source snapshots | First accepted; second rejected |
+| Digest width | Insert 31-byte and 32-byte digest | First rejected; second accepted |
+| Append-only evidence | Attempt UPDATE (including no-op UPDATE) and DELETE on each of the five append-only tables | Every mutation rejected with SQLSTATE 55000 |
+| Job lifecycle boundary | Attempt to insert a non-QUEUED job state | CHECK violation |
+| Outbox deduplication | Insert duplicate `execution.requested` for same attempt | Unique violation |
+| Transaction rollback | Force failure after snapshot/attempt/job/outbox inserts but before idempotency insert | No rows from the transaction remain |
+| Idempotent replay | Submit same scoped key and identical request twice | Same identifiers; exactly one attempt/job/submission/outbox |
+| Key conflict | Reuse same scoped key with changed source or semantic field | 409; no second attempt |
+| Concurrent replay | Run two concurrent same-key identical requests | One accepted attempt; other returns same identifiers |
+| Concurrent conflict | Run two concurrent same-key requests with different bodies | One wins; other returns 409 |
+| Advisory lock collision simulation | Force two different scopes to use same advisory lock value in test harness | Requests serialize but remain distinct due to full unique scope |
+| Non-cooperating writer race | Bypass advisory lock in a controlled test and collide on unique idempotency scope | Losing transaction rolls back and bounded retry reads winner |
+| Isolation level | Run algorithm under READ COMMITTED and separately demonstrate why REPEATABLE READ is not supported | READ COMMITTED passes; unsupported isolation is rejected by implementation/configuration |
+
+The concurrency tests must use independent database connections and real overlapping transactions; sequential tests do not prove race safety. Assert row counts across all six tables, not only HTTP responses.
+
+## 10. Implementation sequence after explicit approval
 
 1. Independently validate this schema against the actual PostgreSQL version and existing migration conventions in a disposable local database.
 2. Resolve any PostgreSQL syntax/constraint errors in this design before writing a migration.
