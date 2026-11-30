@@ -1,6 +1,14 @@
 name: M1 PostgreSQL persistence validation
 
 on:
+  push:
+    branches: [design/m1-execution-persistence]
+    paths:
+      - "docs/specifications/m1-execution-persistence-design.md"
+      - "apps/api/migrations/0001_problem_catalog.sql"
+      - "apps/api/migrations/0002_seed_two_sum.sql"
+      - "apps/api/tests/db/m1-execution-persistence-validation.sql"
+      - ".github/workflows/m1-postgres-validation.yml"
   pull_request:
     branches: [main]
     paths:
