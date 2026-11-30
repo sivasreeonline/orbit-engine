@@ -252,30 +252,87 @@ $m1$;
 
 DO $m1$
 DECLARE
-  before_count bigint;
-  after_count bigint;
+  v_tenant uuid := '11111111-1111-4111-8111-111111111111';
+  v_student uuid := '22222222-2222-4222-8222-222222222222';
+  v_problem uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+  v_snapshot uuid := gen_random_uuid();
+  v_attempt uuid := gen_random_uuid();
+  v_execution uuid := gen_random_uuid();
+  v_submission uuid := gen_random_uuid();
+  v_key text := 'rollback-' || gen_random_uuid()::text;
+  before_snapshots bigint;
+  before_attempts bigint;
+  before_jobs bigint;
+  before_submissions bigint;
+  before_keys bigint;
+  before_outbox bigint;
 BEGIN
-  SELECT count(*) INTO before_count FROM code_snapshots;
+  SELECT count(*) INTO before_snapshots FROM code_snapshots;
+  SELECT count(*) INTO before_attempts FROM execution_attempts;
+  SELECT count(*) INTO before_jobs FROM execution_jobs;
+  SELECT count(*) INTO before_submissions FROM submissions;
+  SELECT count(*) INTO before_keys FROM idempotency_keys;
+  SELECT count(*) INTO before_outbox FROM outbox_events;
+
   BEGIN
     INSERT INTO code_snapshots
-      (tenant_id, student_id, problem_version_id, source_bytes, source_sha256)
+      (id, tenant_id, student_id, problem_version_id, source_bytes, source_sha256)
     VALUES
-      ('11111111-1111-4111-8111-111111111111',
-       '22222222-2222-4222-8222-222222222222',
-       'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
-       convert_to('rollback-check', 'UTF8'),
+      (v_snapshot, v_tenant, v_student, v_problem,
+       convert_to('six-table-rollback-check', 'UTF8'),
        decode(repeat('88', 32), 'hex'));
-    RAISE EXCEPTION 'intentional validation rollback';
+
+    INSERT INTO execution_attempts
+      (id, execution_id, tenant_id, student_id, action, problem_version_id,
+       code_snapshot_id, language, runtime_version)
+    VALUES
+      (v_attempt, v_execution, v_tenant, v_student, 'SUBMIT', v_problem,
+       v_snapshot, 'JAVA', 'java-25');
+
+    INSERT INTO execution_jobs (attempt_id, execution_id)
+    VALUES (v_attempt, v_execution);
+
+    INSERT INTO submissions
+      (id, attempt_id, tenant_id, student_id, problem_version_id, action)
+    VALUES
+      (v_submission, v_attempt, v_tenant, v_student, v_problem, 'SUBMIT');
+
+    INSERT INTO outbox_events (event_type, aggregate_type, aggregate_id)
+    VALUES ('execution.requested', 'execution_attempt', v_attempt);
+
+    INSERT INTO idempotency_keys
+      (tenant_id, student_id, action, problem_version_id, client_key,
+       fingerprint_version, request_fingerprint, attempt_id, submission_id)
+    VALUES
+      (v_tenant, v_student, 'SUBMIT', v_problem, v_key, 1,
+       decode(repeat('99', 32), 'hex'), v_attempt, v_submission);
+
+    RAISE EXCEPTION 'intentional six-table validation rollback';
   EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM <> 'intentional validation rollback' THEN
+    IF SQLERRM <> 'intentional six-table validation rollback' THEN
       RAISE;
     END IF;
   END;
-  SELECT count(*) INTO after_count FROM code_snapshots;
-  IF after_count <> before_count THEN
-    RAISE EXCEPTION 'Rollback test failed: snapshot row remained';
+
+  IF EXISTS (SELECT 1 FROM code_snapshots WHERE id = v_snapshot)
+     OR EXISTS (SELECT 1 FROM execution_attempts WHERE id = v_attempt)
+     OR EXISTS (SELECT 1 FROM execution_jobs WHERE attempt_id = v_attempt)
+     OR EXISTS (SELECT 1 FROM submissions WHERE id = v_submission)
+     OR EXISTS (SELECT 1 FROM idempotency_keys WHERE client_key = v_key)
+     OR EXISTS (SELECT 1 FROM outbox_events WHERE aggregate_id = v_attempt) THEN
+    RAISE EXCEPTION 'Six-table rollback test failed: one or more inserted rows remained';
   END IF;
-  RAISE NOTICE 'PASS: failed transaction leaves no inserted snapshot';
+
+  IF (SELECT count(*) FROM code_snapshots) <> before_snapshots
+     OR (SELECT count(*) FROM execution_attempts) <> before_attempts
+     OR (SELECT count(*) FROM execution_jobs) <> before_jobs
+     OR (SELECT count(*) FROM submissions) <> before_submissions
+     OR (SELECT count(*) FROM idempotency_keys) <> before_keys
+     OR (SELECT count(*) FROM outbox_events) <> before_outbox THEN
+    RAISE EXCEPTION 'Six-table rollback test failed: table row counts changed';
+  END IF;
+
+  RAISE NOTICE 'PASS: failure after outbox and completed idempotency inserts rolls back all six M1 tables';
 END;
 $m1$;
 
