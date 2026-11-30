@@ -19,9 +19,53 @@ BEGIN
   END;
   RAISE EXCEPTION 'FAIL: % expected SQLSTATE %, but statement succeeded', label, expected_state;
 END;
-$$;
+$;
 
-DO $$
+CREATE OR REPLACE FUNCTION pg_temp.assert_fk_columns(
+  source_table text,
+  source_columns text[],
+  target_table text,
+  target_columns text[]
+)
+RETURNS void
+LANGUAGE plpgsql
+AS $
+DECLARE
+  fk_exists boolean;
+BEGIN
+  SELECT EXISTS (
+    SELECT 1
+    FROM pg_constraint c
+    WHERE c.contype = 'f'
+      AND c.conrelid = format('%I.%I', 'public', source_table)::regclass
+      AND c.confrelid = format('%I.%I', 'public', target_table)::regclass
+      AND ARRAY(
+        SELECT a.attname::text
+        FROM unnest(c.conkey) WITH ORDINALITY AS key_column(attnum, ordinal)
+        JOIN pg_attribute a
+          ON a.attrelid = c.conrelid AND a.attnum = key_column.attnum
+        ORDER BY key_column.ordinal
+      ) = source_columns
+      AND ARRAY(
+        SELECT a.attname::text
+        FROM unnest(c.confkey) WITH ORDINALITY AS key_column(attnum, ordinal)
+        JOIN pg_attribute a
+          ON a.attrelid = c.confrelid AND a.attnum = key_column.attnum
+        ORDER BY key_column.ordinal
+      ) = target_columns
+      AND c.convalidated
+  ) INTO fk_exists;
+
+  IF NOT fk_exists THEN
+    RAISE EXCEPTION 'Missing or incorrectly ordered FK: %.% -> %.%',
+      source_table, source_columns, target_table, target_columns;
+  END IF;
+  RAISE NOTICE 'PASS: FK %.% -> %.% has exact ordered target',
+    source_table, source_columns, target_table, target_columns;
+END;
+$;
+
+DO $
 DECLARE
   v_tenant uuid := '11111111-1111-4111-8111-111111111111';
   v_student uuid := '22222222-2222-4222-8222-222222222222';
@@ -46,6 +90,34 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'Seeded global published current problem version was not found';
   END IF;
+
+  PERFORM pg_temp.assert_fk_columns(
+    'code_snapshots', ARRAY['problem_version_id'], 'problem_versions', ARRAY['id']);
+  PERFORM pg_temp.assert_fk_columns(
+    'execution_attempts', ARRAY['problem_version_id'], 'problem_versions', ARRAY['id']);
+  PERFORM pg_temp.assert_fk_columns(
+    'execution_attempts',
+    ARRAY['code_snapshot_id', 'tenant_id', 'student_id', 'problem_version_id'],
+    'code_snapshots', ARRAY['id', 'tenant_id', 'student_id', 'problem_version_id']);
+  PERFORM pg_temp.assert_fk_columns(
+    'execution_jobs', ARRAY['attempt_id', 'execution_id'],
+    'execution_attempts', ARRAY['id', 'execution_id']);
+  PERFORM pg_temp.assert_fk_columns(
+    'submissions',
+    ARRAY['attempt_id', 'tenant_id', 'student_id', 'problem_version_id', 'action'],
+    'execution_attempts', ARRAY['id', 'tenant_id', 'student_id', 'problem_version_id', 'action']);
+  PERFORM pg_temp.assert_fk_columns(
+    'idempotency_keys', ARRAY['problem_version_id'], 'problem_versions', ARRAY['id']);
+  PERFORM pg_temp.assert_fk_columns(
+    'idempotency_keys',
+    ARRAY['attempt_id', 'tenant_id', 'student_id', 'problem_version_id', 'action'],
+    'execution_attempts', ARRAY['id', 'tenant_id', 'student_id', 'problem_version_id', 'action']);
+  PERFORM pg_temp.assert_fk_columns(
+    'idempotency_keys',
+    ARRAY['submission_id', 'attempt_id', 'tenant_id', 'student_id', 'problem_version_id', 'action'],
+    'submissions', ARRAY['id', 'attempt_id', 'tenant_id', 'student_id', 'problem_version_id', 'action']);
+  PERFORM pg_temp.assert_fk_columns(
+    'outbox_events', ARRAY['aggregate_id'], 'execution_attempts', ARRAY['id']);
 
   INSERT INTO code_snapshots
     (id, tenant_id, student_id, problem_version_id, source_bytes, source_sha256)
