@@ -134,7 +134,7 @@ CREATE TABLE idempotency_keys (
   action varchar(8) NOT NULL CHECK (action IN ('RUN', 'SUBMIT')),
   problem_version_id uuid NOT NULL
     REFERENCES problem_versions(id) ON DELETE RESTRICT,
-  client_key varchar(255) NOT NULL CHECK (length(client_key) BETWEEN 1 AND 255 AND client_key !~ '^[[:space:]]*  fingerprint_version smallint NOT NULL CHECK (fingerprint_version = 1),
+  client_key varchar(255) NOT NULL CHECK (octet_length(convert_to(client_key, 'UTF8')) BETWEEN 1 AND 255 AND client_key !~ '^[[:space:]]*$'),
   request_fingerprint bytea NOT NULL CHECK (octet_length(request_fingerprint) = 32),
   attempt_id uuid NOT NULL,
   submission_id uuid NULL,
