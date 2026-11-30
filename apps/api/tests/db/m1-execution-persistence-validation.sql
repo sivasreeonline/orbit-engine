@@ -241,7 +241,7 @@ BEGIN
 END;
 $;
 
-DO $
+DO $m1$
 DECLARE
   before_count bigint;
   after_count bigint;
