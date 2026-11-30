@@ -263,12 +263,13 @@ On replay, a fingerprint match is a fast check, not mathematical proof of byte e
 
 Use a deterministic signed 64-bit advisory-lock key derived as follows: SHA-256 over `skyhigh.idempotency-lock.v1\0`, tenant UUID bytes (16), student UUID bytes (16), action enum byte (`RUN=0x01`, `SUBMIT=0x02`), then client key UTF-8 bytes prefixed by an unsigned 32-bit big-endian byte length. Interpret the first eight digest bytes as a signed two's-complement 64-bit big-endian integer and pass that bigint to `pg_advisory_xact_lock`. Acquire the transaction-scoped lock before looking up the key. A 64-bit hash collision can only cause unnecessary serialization; the unique constraint remains the correctness backstop.
 
-Transaction:
+Transaction (use PostgreSQL `READ COMMITTED` isolation explicitly):
 
-1. `BEGIN`.
+1. `BEGIN ISOLATION LEVEL READ COMMITTED`.
 2. Acquire transaction-scoped advisory lock for the idempotency scope.
-3. SELECT the idempotency row by the unique scope, joining its attempt and snapshot (and submission when present).
-4. If found, compare fingerprint version/digest and exact request fields/source bytes:
+3. Resolve and lock the problem authorization context for the requested `problem_version_id`: join `problem_versions` to `problems`, require the version to be published and the problem lifecycle to be `PUBLISHED`, and require either a global problem (`tenant_id IS NULL`) or tenant ownership matching the authenticated principal. Lock the owning `problems` row with `FOR SHARE` for the duration of the transaction so a concurrent ownership/lifecycle update cannot race the authorization check. Reuse the same policy as the existing catalog API.
+4. SELECT the idempotency row by the unique scope, joining its attempt and snapshot (and submission when present).
+5. If found, compare fingerprint version/digest and exact request fields/source bytes:
    - identical: COMMIT read-only transaction and return the original 202 response identifiers;
    - different: ROLLBACK and return 409 idempotency conflict.
 5. If absent, validate/lock the published problem-version authorization context as required by the API's transaction policy.
@@ -282,7 +283,7 @@ Transaction:
 
 There is no committed PENDING idempotency state: the key row is written last, in the same transaction, and is complete at insertion. If any step fails, the entire transaction rolls back, including the snapshot and outbox event.
 
-The advisory lock serializes cooperating requests for the same key. The unique constraint still protects against writers that do not use the lock. If the final idempotency insert receives a unique violation on the idempotency-scope constraint, roll back and retry the whole transaction from step 1 with a small bounded retry count (for example, 3 total attempts). On retry, read the winner and compare exact request content. Do not continue inside an aborted transaction, do not use ambiguous `SET column = column` assignments, and do not assume a conflicting row is visible before the competing transaction commits.
+`READ COMMITTED` is required so the SELECT after waiting for an advisory lock obtains a fresh statement snapshot and sees the transaction that released the lock. Do not silently run this algorithm at `REPEATABLE READ` or `SERIALIZABLE` without a separately specified retry strategy. The advisory lock serializes cooperating requests for the same key. The unique constraint still protects against writers that do not use the lock. If the final idempotency insert receives a unique violation on the idempotency-scope constraint, roll back and retry the whole transaction from step 1 with a small bounded retry count (for example, 3 total attempts). On retry, read the winner and compare exact request content. Do not continue inside an aborted transaction, do not use ambiguous `SET column = column` assignments, and do not assume a conflicting row is visible before the competing transaction commits.
 
 ## 5. API behavior
 
