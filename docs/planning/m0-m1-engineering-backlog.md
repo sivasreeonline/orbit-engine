@@ -12,7 +12,10 @@
 7. Enforce CPU, memory, PID, wall-clock, filesystem and output limits.
 8. Disable network and test DNS/metadata denial.
 9. Implement cancellation, cleanup, idempotency and structured results.
-10. Run adversarial and concurrency tests; write operational runbook.
+10. Design immediate execution-slot reservation and dispatch; accepted work must not wait in a capacity queue.
+11. Define fail-fast capacity exhaustion, duplicate handling and one-active-execution-per-student policy.
+12. Run adversarial and concurrency tests; prove 150 simultaneously running sandboxes with mixed Java/Python workloads; write operational runbook.
+13. Measure request-to-sandbox-start latency, per-host saturation, resource overhead, failure rate and cleanup. Derive host sizing/headroom; do not guess capacity or cost.
 
 ### Track B — M1 product with mock adapter
 1. Scaffold Vite + React + TypeScript frontend.
@@ -36,3 +39,4 @@ Student opens a seeded Two Sum console-mode problem, writes a Java solution, cli
 - Mock adapter must be visibly marked non-production.
 - Real runner is not enabled until M0 gates pass.
 - Keep integration contracts stable between parallel tracks.
+- Capacity is measured in simultaneously running sandboxes, not accepted requests or queued jobs. The 150-way acceptance requirement is tracked in ADR-0018.
