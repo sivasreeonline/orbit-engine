@@ -127,7 +127,7 @@ BEGIN
       'INSERT INTO idempotency_keys (tenant_id, student_id, action, problem_version_id, client_key, fingerprint_version, request_fingerprint, attempt_id) VALUES (%L, %L, %L, %L, %L, 1, %L, %L)',
       v_tenant, v_student, 'RUN', v_problem, repeat('k', 256), decode(repeat('77', 32), 'hex'), v_attempt_run
     ),
-    '23514', 'idempotency key byte limit enforced');
+    '22001', 'idempotency key byte limit enforced');
   PERFORM pg_temp.assert_sqlstate(
     format(
       'INSERT INTO outbox_events (event_type, aggregate_type, aggregate_id) VALUES (%L, %L, %L)',
