@@ -1,0 +1,171 @@
+\set ON_ERROR_STOP on
+
+CREATE OR REPLACE FUNCTION pg_temp.assert_sqlstate(statement text, expected_state text, label text)
+RETURNS void
+LANGUAGE plpgsql
+AS $$
+DECLARE
+  actual_state text;
+BEGIN
+  BEGIN
+    EXECUTE statement;
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS actual_state = RETURNED_SQLSTATE;
+    IF actual_state = expected_state THEN
+      RAISE NOTICE 'PASS: % (SQLSTATE %)', label, actual_state;
+      RETURN;
+    END IF;
+    RAISE EXCEPTION 'FAIL: % expected SQLSTATE %, received %', label, expected_state, actual_state;
+  END;
+  RAISE EXCEPTION 'FAIL: % expected SQLSTATE %, but statement succeeded', label, expected_state;
+END;
+$$;
+
+DO $$
+DECLARE
+  v_tenant uuid := '11111111-1111-4111-8111-111111111111';
+  v_student uuid := '22222222-2222-4222-8222-222222222222';
+  v_problem uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+  v_snapshot_run uuid := '33333333-3333-4333-8333-333333333331';
+  v_snapshot_submit uuid := '33333333-3333-4333-8333-333333333332';
+  v_attempt_run uuid := '44444444-4444-4444-8444-444444444441';
+  v_execution_run uuid := '55555555-5555-4555-8555-555555555551';
+  v_attempt_submit uuid := '44444444-4444-4444-8444-444444444442';
+  v_execution_submit uuid := '55555555-5555-4555-8555-555555555552';
+  v_submission uuid := '66666666-6666-4666-8666-666666666661';
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM problem_versions pv
+    JOIN problems p ON p.id = pv.problem_id
+    WHERE pv.id = v_problem
+      AND pv.id = p.current_version_id
+      AND pv.published_at IS NOT NULL
+      AND p.lifecycle_status = 'PUBLISHED'
+      AND p.tenant_id IS NULL
+  ) THEN
+    RAISE EXCEPTION 'Seeded global published current problem version was not found';
+  END IF;
+
+  INSERT INTO code_snapshots
+    (id, tenant_id, student_id, problem_version_id, source_bytes, source_sha256)
+  VALUES
+    (v_snapshot_run, v_tenant, v_student, v_problem, convert_to('class Main {}', 'UTF8'), decode(repeat('11', 32), 'hex')),
+    (v_snapshot_submit, v_tenant, v_student, v_problem, convert_to('class Main { }', 'UTF8'), decode(repeat('22', 32), 'hex'));
+
+  INSERT INTO execution_attempts
+    (id, execution_id, tenant_id, student_id, action, problem_version_id,
+     code_snapshot_id, language, runtime_version)
+  VALUES
+    (v_attempt_run, v_execution_run, v_tenant, v_student, 'RUN', v_problem,
+     v_snapshot_run, 'JAVA', 'java-25'),
+    (v_attempt_submit, v_execution_submit, v_tenant, v_student, 'SUBMIT', v_problem,
+     v_snapshot_submit, 'JAVA', 'java-25');
+
+  INSERT INTO execution_jobs (attempt_id, execution_id)
+  VALUES (v_attempt_run, v_execution_run), (v_attempt_submit, v_execution_submit);
+
+  INSERT INTO submissions
+    (id, attempt_id, tenant_id, student_id, problem_version_id, action)
+  VALUES
+    (v_submission, v_attempt_submit, v_tenant, v_student, v_problem, 'SUBMIT');
+
+  INSERT INTO idempotency_keys
+    (tenant_id, student_id, action, problem_version_id, client_key,
+     fingerprint_version, request_fingerprint, attempt_id, submission_id)
+  VALUES
+    (v_tenant, v_student, 'RUN', v_problem, 'run-key-1', 1, decode(repeat('33', 32), 'hex'), v_attempt_run, NULL),
+    (v_tenant, v_student, 'SUBMIT', v_problem, 'submit-key-1', 1, decode(repeat('44', 32), 'hex'), v_attempt_submit, v_submission);
+
+  INSERT INTO outbox_events (event_type, aggregate_type, aggregate_id)
+  VALUES
+    ('execution.requested', 'execution_attempt', v_attempt_run),
+    ('execution.requested', 'execution_attempt', v_attempt_submit);
+
+  PERFORM pg_temp.assert_sqlstate(
+    format('UPDATE code_snapshots SET source_bytes = source_bytes WHERE id = %L', v_snapshot_run),
+    '55000', 'snapshot no-op UPDATE rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('DELETE FROM execution_attempts WHERE id = %L', v_attempt_run),
+    '55000', 'attempt DELETE rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('UPDATE submissions SET action = action WHERE id = %L', v_submission),
+    '55000', 'submission no-op UPDATE rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('DELETE FROM idempotency_keys WHERE client_key = %L', 'run-key-1'),
+    '55000', 'idempotency DELETE rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('UPDATE outbox_events SET event_type = event_type WHERE aggregate_id = %L', v_attempt_run),
+    '55000', 'outbox no-op UPDATE rejected');
+
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO execution_jobs (attempt_id, execution_id) VALUES (%L, %L)',
+      v_attempt_run, v_execution_submit
+    ),
+    '23503', 'job cannot reference another attempt execution ID');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO submissions (attempt_id, tenant_id, student_id, problem_version_id, action) VALUES (%L, %L, %L, %L, %L)',
+      v_attempt_run, v_tenant, v_student, v_problem, 'SUBMIT'
+    ),
+    '23503', 'RUN attempt cannot be used as a submission');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO idempotency_keys (tenant_id, student_id, action, problem_version_id, client_key, fingerprint_version, request_fingerprint, attempt_id, submission_id) VALUES (%L, %L, %L, %L, %L, 1, %L, %L, NULL)',
+      v_tenant, v_student, 'SUBMIT', v_problem, 'invalid-submit', decode(repeat('55', 32), 'hex'), v_attempt_submit
+    ),
+    '23514', 'SUBMIT idempotency requires a submission');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO code_snapshots (tenant_id, student_id, problem_version_id, source_bytes, source_sha256) VALUES (%L, %L, %L, %L, %L)',
+      v_tenant, v_student, v_problem, decode(repeat('aa', 200001), 'hex'), decode(repeat('66', 32), 'hex')
+    ),
+    '23514', 'source byte limit enforced');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO idempotency_keys (tenant_id, student_id, action, problem_version_id, client_key, fingerprint_version, request_fingerprint, attempt_id) VALUES (%L, %L, %L, %L, %L, 1, %L, %L)',
+      v_tenant, v_student, 'RUN', v_problem, repeat('k', 256), decode(repeat('77', 32), 'hex'), v_attempt_run
+    ),
+    '23514', 'idempotency key byte limit enforced');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO outbox_events (event_type, aggregate_type, aggregate_id) VALUES (%L, %L, %L)',
+      'execution.requested', 'execution_attempt', v_attempt_run
+    ),
+    '23505', 'outbox logical event deduplication enforced');
+
+  RAISE NOTICE 'PASS: RUN and SUBMIT canonical row sets inserted';
+END;
+$$;
+
+DO $$
+DECLARE
+  before_count bigint;
+  after_count bigint;
+BEGIN
+  SELECT count(*) INTO before_count FROM code_snapshots;
+  BEGIN
+    INSERT INTO code_snapshots
+      (tenant_id, student_id, problem_version_id, source_bytes, source_sha256)
+    VALUES
+      ('11111111-1111-4111-8111-111111111111',
+       '22222222-2222-4222-8222-222222222222',
+       'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+       convert_to('rollback-check', 'UTF8'),
+       decode(repeat('88', 32), 'hex'));
+    RAISE EXCEPTION 'intentional validation rollback';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'intentional validation rollback' THEN
+      RAISE;
+    END IF;
+  END;
+  SELECT count(*) INTO after_count FROM code_snapshots;
+  IF after_count <> before_count THEN
+    RAISE EXCEPTION 'Rollback test failed: snapshot row remained';
+  END IF;
+  RAISE NOTICE 'PASS: failed transaction leaves no inserted snapshot';
+END;
+$$;
+
+SELECT 'M1 PostgreSQL DDL and relational invariant checks passed' AS result;
