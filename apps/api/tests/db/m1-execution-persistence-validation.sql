@@ -19,7 +19,7 @@ BEGIN
   END;
   RAISE EXCEPTION 'FAIL: % expected SQLSTATE %, but statement succeeded', label, expected_state;
 END;
-$;
+$$;
 
 CREATE OR REPLACE FUNCTION pg_temp.assert_fk_columns(
   source_table text,
@@ -29,7 +29,7 @@ CREATE OR REPLACE FUNCTION pg_temp.assert_fk_columns(
 )
 RETURNS void
 LANGUAGE plpgsql
-AS $
+AS $$
 DECLARE
   fk_exists boolean;
 BEGIN
@@ -63,9 +63,9 @@ BEGIN
   RAISE NOTICE 'PASS: FK %.% -> %.% has exact ordered target',
     source_table, source_columns, target_table, target_columns;
 END;
-$;
+$$;
 
-DO $
+DO $$
 DECLARE
   v_tenant uuid := '11111111-1111-4111-8111-111111111111';
   v_student uuid := '22222222-2222-4222-8222-222222222222';
