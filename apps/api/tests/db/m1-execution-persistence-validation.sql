@@ -141,7 +141,7 @@ END;
 $$;
 
 
-DO $$
+DO $m1$
 DECLARE
   v_tenant uuid := '11111111-1111-4111-8111-111111111111';
   v_student uuid := '22222222-2222-4222-8222-222222222222';
@@ -239,7 +239,7 @@ BEGIN
     format('DELETE FROM outbox_events WHERE aggregate_id = %L', '44444444-4444-4444-8444-444444444441'),
     '55000', 'outbox DELETE rejected');
 END;
-$;
+$m1$;
 
 DO $m1$
 DECLARE
