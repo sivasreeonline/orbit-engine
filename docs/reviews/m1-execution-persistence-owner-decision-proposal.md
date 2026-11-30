@@ -148,3 +148,38 @@ No schema migration, API handler, queue publisher/consumer, runner, or productio
 ## Owner response
 
 Please approve, reject, or amend each of the five proposed defaults. Once approved, promote the decisions into the canonical Blueprint and relevant ADRs first; then revise PR #216 against that approved contract.
+
+
+## Owner clarifications received (2026-11-30)
+
+The owner has explicitly confirmed:
+1. One canonical learner account can use both College Model and Student-Only.
+2. A learner may belong to only one college (membership cardinality/lifecycle details remain to be specified).
+3. For learner identity, staff access, and adaptive Student-Only content, consult the historical `flagship-2-decision-log` and the `sky-high-research` staging archive; the resulting reconciliation is documented in `college-student-only-execution-scope-analysis.md`.
+
+### Decisions clarified by historical archive review
+
+- **Canonical learner:** F2D-0508 freezes one canonical learner identity across the product family, separate product profiles and organizational memberships, verified account linking, and governed evidence sharing. F2D-0507 freezes Student 360 as current derived learner state, separate from detailed raw/history stores.
+- **Personal ownership:** Student-Only should be a separate product profile/context owned by the same canonical learner, not a duplicate learner identity and not a pseudo-college. A specific relational execution-scope representation is still open.
+- **Staff access:** F2D-0012, F2D-0018, F2D-0069, F2D-0435, F2D-0534 and F2D-0535 provide role/resource/batch-scoped access and authorized evidence drill-down principles. They do not grant unrestricted raw code or private evidence access. The detailed field-level permission matrix remains open.
+- **Student-Only content:** F2D-0005, F2D-0006, F2D-0017 and F2D-0507–F2D-0514 support progression-driven content and problem recommendations based on learner evidence, needs, retention and transfer. F2D-0509 restricts automatic portability of raw code and confidential institutional evidence. Private college assessment/content entitlement remains separately governed.
+
+### Proposed interpretation — not promoted as approved Blueprint policy
+
+Evaluate a data model with:
+- one canonical `learner_id`;
+- separate College Model and Student-Only product profiles;
+- at most one active college membership per learner according to the owner's clarification;
+- execution evidence keyed to canonical learner plus explicit product/evidence context, with college membership association for institutional activity;
+- server-side authorization separating learner-owned Student-Only access from assigned-batch/training/institutional views;
+- adaptive Student-Only delivery of validated content/problem variants according to progression and entitlement.
+
+Do not change the six-table DDL by simply renaming `tenant_id`. Reconcile the product identity schema, catalog ownership, entitlement, evidence ownership, authorization and idempotency scope together after the canonical Blueprint is updated.
+
+### Still unresolved
+
+- Whether college membership is historically retained and whether a learner may transfer to another college over time.
+- Whether a personal profile can link multiple login identities and exact account recovery/link/unlink rules.
+- Exact trainer/TPO field-level permissions for source code, compiler/runtime output, test outcomes, exports and integrity evidence.
+- Access/entitlement rules for private problem pools and college-originated materials in Student-Only.
+- Execution-scope relational implementation, retention/deletion and product-context authorization.
