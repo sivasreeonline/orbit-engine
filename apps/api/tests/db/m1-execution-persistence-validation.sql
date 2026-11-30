@@ -140,7 +140,108 @@ BEGIN
 END;
 $$;
 
-DO $$
+
+DO $
+DECLARE
+  v_tenant uuid := '11111111-1111-4111-8111-111111111111';
+  v_student uuid := '22222222-2222-4222-8222-222222222222';
+  v_problem uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+  v_new_snapshot uuid := gen_random_uuid();
+  v_new_attempt uuid := gen_random_uuid();
+BEGIN
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO execution_attempts (tenant_id, student_id, action, problem_version_id, code_snapshot_id, language, runtime_version) VALUES (%L, %L, %L, %L, %L, %L, %L)',
+      '99999999-9999-4999-8999-999999999999', v_student, 'RUN', v_problem,
+      '33333333-3333-4333-8333-333333333331', 'JAVA', 'java-25'
+    ),
+    '23503', 'attempt tenant must match its snapshot');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO execution_attempts (tenant_id, student_id, action, problem_version_id, code_snapshot_id, language, runtime_version) VALUES (%L, %L, %L, %L, %L, %L, %L)',
+      v_tenant, '99999999-9999-4999-8999-999999999999', 'RUN', v_problem,
+      '33333333-3333-4333-8333-333333333331', 'JAVA', 'java-25'
+    ),
+    '23503', 'attempt student must match its snapshot');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO submissions (attempt_id, tenant_id, student_id, problem_version_id, action) VALUES (%L, %L, %L, %L, %L)',
+      '44444444-4444-4444-8444-444444444442',
+      '99999999-9999-4999-8999-999999999999', v_student, v_problem, 'SUBMIT'
+    ),
+    '23503', 'submission tenant must match its attempt');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO code_snapshots (tenant_id, student_id, problem_version_id, source_bytes, source_sha256) VALUES (%L, %L, %L, %L, %L)',
+      v_tenant, v_student, v_problem, convert_to('digest-width-check', 'UTF8'), decode(repeat('aa', 31), 'hex')
+    ),
+    '23514', 'snapshot digest must be exactly 32 bytes');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO idempotency_keys (tenant_id, student_id, action, problem_version_id, client_key, fingerprint_version, request_fingerprint, attempt_id) VALUES (%L, %L, %L, %L, %L, 1, %L, %L)',
+      v_tenant, v_student, 'RUN', v_problem, '   ', decode(repeat('99', 32), 'hex'),
+      '44444444-4444-4444-8444-444444444441'
+    ),
+    '23514', 'whitespace-only idempotency key rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO idempotency_keys (tenant_id, student_id, action, problem_version_id, client_key, fingerprint_version, request_fingerprint, attempt_id) VALUES (%L, %L, %L, %L, %L, 1, %L, %L)',
+      v_tenant, v_student, 'RUN', v_problem, 'bad-fingerprint', decode(repeat('aa', 31), 'hex'),
+      '44444444-4444-4444-8444-444444444441'
+    ),
+    '23514', 'idempotency fingerprint must be exactly 32 bytes');
+
+  INSERT INTO code_snapshots
+    (id, tenant_id, student_id, problem_version_id, source_bytes, source_sha256)
+  VALUES
+    (v_new_snapshot, v_tenant, v_student, v_problem,
+     decode(repeat('ab', 200000), 'hex'), decode(repeat('bb', 32), 'hex'));
+  RAISE NOTICE 'PASS: exactly 200,000 source bytes accepted';
+
+  INSERT INTO idempotency_keys
+    (tenant_id, student_id, action, problem_version_id, client_key,
+     fingerprint_version, request_fingerprint, attempt_id)
+  VALUES
+    (v_tenant, v_student, 'RUN', v_problem, 'k', 1,
+     decode(repeat('cc', 32), 'hex'), '44444444-4444-4444-8444-444444444441'),
+    (v_tenant, v_student, 'RUN', v_problem, repeat('z', 255), 1,
+     decode(repeat('dd', 32), 'hex'), '44444444-4444-4444-8444-444444444441');
+  RAISE NOTICE 'PASS: 1-byte and 255-byte idempotency keys accepted';
+
+  PERFORM pg_temp.assert_sqlstate(
+    format('UPDATE code_snapshots SET source_bytes = source_bytes WHERE id = %L', '33333333-3333-4333-8333-333333333331'),
+    '55000', 'snapshot no-op UPDATE remains rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('DELETE FROM code_snapshots WHERE id = %L', '33333333-3333-4333-8333-333333333331'),
+    '55000', 'snapshot DELETE rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('UPDATE execution_attempts SET action = action WHERE id = %L', '44444444-4444-4444-8444-444444444441'),
+    '55000', 'attempt no-op UPDATE rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('DELETE FROM execution_attempts WHERE id = %L', '44444444-4444-4444-8444-444444444441'),
+    '55000', 'attempt DELETE remains rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('UPDATE submissions SET action = action WHERE id = %L', '66666666-6666-4666-8666-666666666661'),
+    '55000', 'submission no-op UPDATE remains rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('DELETE FROM submissions WHERE id = %L', '66666666-6666-4666-8666-666666666661'),
+    '55000', 'submission DELETE rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('UPDATE idempotency_keys SET client_key = client_key WHERE client_key = %L', 'run-key-1'),
+    '55000', 'idempotency no-op UPDATE rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('DELETE FROM idempotency_keys WHERE client_key = %L', 'run-key-1'),
+    '55000', 'idempotency DELETE remains rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('UPDATE outbox_events SET event_type = event_type WHERE aggregate_id = %L', '44444444-4444-4444-8444-444444444441'),
+    '55000', 'outbox no-op UPDATE remains rejected');
+  PERFORM pg_temp.assert_sqlstate(
+    format('DELETE FROM outbox_events WHERE aggregate_id = %L', '44444444-4444-4444-8444-444444444441'),
+    '55000', 'outbox DELETE rejected');
+END;
+$;
+
+DO $
 DECLARE
   before_count bigint;
   after_count bigint;
