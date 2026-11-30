@@ -8,6 +8,7 @@ on:
       - "apps/api/migrations/0001_problem_catalog.sql"
       - "apps/api/migrations/0002_seed_two_sum.sql"
       - "apps/api/tests/db/m1-execution-persistence-validation.sql"
+      - "apps/api/tests/db/m1-execution-persistence-concurrency.sh"
       - ".github/workflows/m1-postgres-validation.yml"
   pull_request:
     branches: [main]
@@ -76,6 +77,9 @@ jobs:
 
       - name: Execute relational invariant tests
         run: psql -v ON_ERROR_STOP=1 -f apps/api/tests/db/m1-execution-persistence-validation.sql
+
+      - name: Execute independent-connection concurrency checks
+        run: bash apps/api/tests/db/m1-execution-persistence-concurrency.sh
 
       - name: Report validated commit
         run: |
