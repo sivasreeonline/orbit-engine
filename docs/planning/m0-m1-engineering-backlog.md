@@ -14,7 +14,7 @@
 9. Implement cancellation, cleanup, idempotency and structured results.
 10. Design immediate execution-slot reservation and dispatch; accepted work must not wait in a capacity queue.
 11. Define fail-fast capacity exhaustion, duplicate handling and one-active-execution-per-student policy.
-12. Run adversarial and concurrency tests; prove 150 simultaneously running sandboxes with mixed Java/Python workloads; write operational runbook.
+12. Run adversarial and concurrency tests; prove 50, 150, 300 and finally 500 simultaneously running sandboxes with mixed Java/Python workloads. Include a synchronized 500-request burst; write operational runbook.
 13. Measure request-to-sandbox-start latency, per-host saturation, resource overhead, failure rate and cleanup. Derive host sizing/headroom; do not guess capacity or cost.
 
 ### Track B — M1 product with mock adapter
