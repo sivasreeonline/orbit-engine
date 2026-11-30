@@ -261,7 +261,7 @@ On replay, a fingerprint match is a fast check, not mathematical proof of byte e
 
 ### 4.3 Race-safe transaction algorithm
 
-Use a deterministic signed 64-bit advisory-lock key derived as follows: SHA-256 over `skyhigh.idempotency-lock.v1\\0`, tenant UUID bytes (16), student UUID bytes (16), action enum byte (`RUN=0x01`, `SUBMIT=0x02`), then client key UTF-8 bytes prefixed by an unsigned 32-bit big-endian byte length. Interpret the first eight digest bytes as a signed two's-complement 64-bit big-endian integer and pass that bigint to `pg_advisory_xact_lock`. Acquire the transaction-scoped lock before looking up the key. A 64-bit hash collision can only cause unnecessary serialization; the unique constraint remains the correctness backstop.
+Use a deterministic signed 64-bit advisory-lock key derived as follows: SHA-256 over `skyhigh.idempotency-lock.v1\0`, tenant UUID bytes (16), student UUID bytes (16), action enum byte (`RUN=0x01`, `SUBMIT=0x02`), then client key UTF-8 bytes prefixed by an unsigned 32-bit big-endian byte length. Interpret the first eight digest bytes as a signed two's-complement 64-bit big-endian integer and pass that bigint to `pg_advisory_xact_lock`. Acquire the transaction-scoped lock before looking up the key. A 64-bit hash collision can only cause unnecessary serialization; the unique constraint remains the correctness backstop.
 
 Transaction:
 
