@@ -148,7 +148,41 @@ DECLARE
   v_problem uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
   v_new_snapshot uuid := gen_random_uuid();
   v_new_attempt uuid := gen_random_uuid();
+  v_other_problem uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2';
+  v_other_version uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2';
+  v_attempt_job uuid := gen_random_uuid();
+  v_execution_job uuid := gen_random_uuid();
+  v_attempt_submit_student uuid := gen_random_uuid();
+  v_execution_submit_student uuid := gen_random_uuid();
+  v_attempt_submit_version uuid := gen_random_uuid();
+  v_execution_submit_version uuid := gen_random_uuid();
+  v_attempt_idem uuid := gen_random_uuid();
+  v_execution_idem uuid := gen_random_uuid();
 BEGIN
+  INSERT INTO problems (id, tenant_id, slug, lifecycle_status)
+  VALUES (v_other_problem, v_tenant, 'm1-validation-draft', 'DRAFT');
+
+  INSERT INTO problem_versions
+    (id, problem_id, version_number, title, difficulty, category, summary,
+     statement, output_format, published_at)
+  VALUES
+    (v_other_version, v_other_problem, 1, 'M1 validation fixture', 'Easy',
+     'Validation', 'Disposable validation fixture', 'Not for publication',
+     'No output', NULL);
+
+  INSERT INTO execution_attempts
+    (id, execution_id, tenant_id, student_id, action, problem_version_id,
+     code_snapshot_id, language, runtime_version)
+  VALUES
+    (v_attempt_job, v_execution_job, v_tenant, v_student, 'RUN', v_problem,
+     '33333333-3333-4333-8333-333333333331', 'JAVA', 'java-25'),
+    (v_attempt_submit_student, v_execution_submit_student, v_tenant, v_student,
+     'SUBMIT', v_problem, '33333333-3333-4333-8333-333333333332', 'JAVA', 'java-25'),
+    (v_attempt_submit_version, v_execution_submit_version, v_tenant, v_student,
+     'SUBMIT', v_problem, '33333333-3333-4333-8333-333333333332', 'JAVA', 'java-25'),
+    (v_attempt_idem, v_execution_idem, v_tenant, v_student, 'RUN', v_problem,
+     '33333333-3333-4333-8333-333333333331', 'JAVA', 'java-25');
+
   INSERT INTO execution_attempts
     (id, execution_id, tenant_id, student_id, action, problem_version_id,
      code_snapshot_id, language, runtime_version)
@@ -179,6 +213,59 @@ BEGIN
       '99999999-9999-4999-8999-999999999999', v_student, v_problem, 'SUBMIT'
     ),
     '23503', 'submission tenant must match its attempt');
+
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO execution_attempts (tenant_id, student_id, action, problem_version_id, code_snapshot_id, language, runtime_version) VALUES (%L, %L, %L, %L, %L, %L, %L)',
+      v_tenant, v_student, 'RUN', v_other_version,
+      '33333333-3333-4333-8333-333333333331', 'JAVA', 'java-25'
+    ),
+    '23503', 'attempt problem version must match its snapshot');
+
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO execution_jobs (attempt_id, execution_id) VALUES (%L, %L)',
+      v_attempt_job, gen_random_uuid()
+    ),
+    '23503', 'job execution ID must match its attempt');
+
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO execution_jobs (attempt_id, execution_id, state) VALUES (%L, %L, %L)',
+      v_attempt_job, v_execution_job, 'RUNNING'
+    ),
+    '23514', 'M1 job state is restricted to QUEUED');
+
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO submissions (attempt_id, tenant_id, student_id, problem_version_id, action) VALUES (%L, %L, %L, %L, %L)',
+      v_attempt_submit_student, v_tenant,
+      '99999999-9999-4999-8999-999999999999', v_problem, 'SUBMIT'
+    ),
+    '23503', 'submission student must match its attempt');
+
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO submissions (attempt_id, tenant_id, student_id, problem_version_id, action) VALUES (%L, %L, %L, %L, %L)',
+      v_attempt_submit_version, v_tenant, v_student, v_other_version, 'SUBMIT'
+    ),
+    '23503', 'submission problem version must match its attempt');
+
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO idempotency_keys (tenant_id, student_id, action, problem_version_id, client_key, fingerprint_version, request_fingerprint, attempt_id) VALUES (%L, %L, %L, %L, %L, 1, %L, %L)',
+      '99999999-9999-4999-8999-999999999999', v_student, 'RUN', v_problem,
+      'wrong-idem-tenant', decode(repeat('ab', 32), 'hex'), v_attempt_idem
+    ),
+    '23503', 'idempotency tenant must match its attempt');
+
+  PERFORM pg_temp.assert_sqlstate(
+    format(
+      'INSERT INTO idempotency_keys (tenant_id, student_id, action, problem_version_id, client_key, fingerprint_version, request_fingerprint, attempt_id) VALUES (%L, %L, %L, %L, %L, 1, %L, %L)',
+      v_tenant, v_student, 'RUN', v_other_version,
+      'wrong-idem-version', decode(repeat('ac', 32), 'hex'), v_attempt_idem
+    ),
+    '23503', 'idempotency problem version must match its attempt');
   PERFORM pg_temp.assert_sqlstate(
     format(
       'INSERT INTO code_snapshots (tenant_id, student_id, problem_version_id, source_bytes, source_sha256) VALUES (%L, %L, %L, %L, %L)',
