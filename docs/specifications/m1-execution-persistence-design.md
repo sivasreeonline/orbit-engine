@@ -61,7 +61,7 @@ The authorization lookup must join `problem_versions pv` to `problems p ON p.id 
 
 ### 3.2 Canonical SQL design
 
-This is the canonical DDL blueprint, not a migration. It has not yet been executed against PostgreSQL. Apply it only after migrations 0001 and 0002 in a disposable database.
+This is the canonical DDL blueprint, not a migration. It was executed successfully on PostgreSQL 17.12 after migrations 0001 and 0002 in disposable GitHub Actions run #5 (PR merge commit `70e2ecb1b041084b91077bc55ec189d6483bcd4b`, containing PR head `231ea772185e78a9886b473d0b1689c4f74f9e5b`). The expanded relational test set added at `375805c733ca45bd674ea3f90f87000ad602ca37` is awaiting its own run.
 
 ```sql
 CREATE TABLE code_snapshots (
@@ -391,7 +391,7 @@ Concurrency cases require independent database connections and overlapping trans
 
 Do not mark this gate complete based on parsing, mocks, static analysis or container startup alone.
 
-**Current status: NOT RUN.** This environment has no `psql`, PostgreSQL server binaries, Docker, Podman or another container runtime, and package/network access is unavailable. No PostgreSQL execution or concurrency result is claimed.
+**Validation status:** The canonical DDL and the initial relational smoke tests passed on PostgreSQL 17.12 in disposable GitHub Actions run #5. The run confirmed migration application, DDL execution, append-only trigger behavior, selected FK/CHECK/unique constraints, byte-limit rejection and a snapshot rollback check. Expanded boundary tests are committed separately and await rerun. The full matrix above—including catalog authorization variants, all FK scope combinations, complete six-table rollback, independent-connection replay/conflict races, advisory-lock collision and non-cooperating-writer retry—has **not** been completed. No concurrency or API transaction-algorithm result is claimed.
 
 ## 10. Implementation sequence after explicit approval
 
