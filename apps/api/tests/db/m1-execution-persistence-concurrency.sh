@@ -2,8 +2,14 @@
 set -euo pipefail
 
 psql -v ON_ERROR_STOP=1 <<'SQL'
+DROP TABLE IF EXISTS m1_lock_observations;
 DROP TABLE IF EXISTS m1_concurrency_outcomes;
 DROP TABLE IF EXISTS m1_concurrency_probe;
+CREATE TABLE m1_lock_observations (
+  scope text PRIMARY KEY,
+  acquired_at timestamptz NOT NULL,
+  released_at timestamptz
+);
 CREATE TABLE m1_concurrency_probe (
   scope text PRIMARY KEY,
   payload text NOT NULL
@@ -112,8 +118,12 @@ echo "PASS: independent same-key conflicting payloads preserve one winner and de
   psql -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 SELECT pg_advisory_xact_lock(910003);
+INSERT INTO m1_lock_observations(scope, acquired_at)
+VALUES ('collision-a', clock_timestamp());
 INSERT INTO m1_concurrency_probe(scope, payload) VALUES ('collision-a', 'a');
 SELECT pg_sleep(0.7);
+UPDATE m1_lock_observations SET released_at = clock_timestamp()
+WHERE scope = 'collision-a';
 COMMIT;
 SQL
 ) &
@@ -123,8 +133,12 @@ sleep 0.1
   psql -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 SELECT pg_advisory_xact_lock(910003);
+INSERT INTO m1_lock_observations(scope, acquired_at)
+VALUES ('collision-b', clock_timestamp());
 INSERT INTO m1_concurrency_probe(scope, payload) VALUES ('collision-b', 'b');
 SELECT pg_sleep(0.7);
+UPDATE m1_lock_observations SET released_at = clock_timestamp()
+WHERE scope = 'collision-b';
 COMMIT;
 SQL
 ) &
@@ -132,8 +146,12 @@ collision_b_pid=$!
 wait "$collision_a_pid"
 wait "$collision_b_pid"
 collision_count="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM m1_concurrency_probe WHERE scope IN ('collision-a', 'collision-b')")"
-[[ "$collision_count" == "2" ]] || { echo "Advisory collision merged or lost unrelated scopes"; exit 1; }
-echo "PASS: forced advisory-key collision serializes but preserves distinct scopes"
+collision_serialized="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT (b.acquired_at >= a.released_at)::text FROM m1_lock_observations a CROSS JOIN m1_lock_observations b WHERE a.scope = 'collision-a' AND b.scope = 'collision-b'")"
+[[ "$collision_count" == "2" && "$collision_serialized" == "true" ]] || {
+  echo "Advisory collision did not serialize or merged/lost unrelated scopes"
+  exit 1
+}
+echo "PASS: forced advisory-key collision waits for release and preserves distinct scopes"
 
 # A non-cooperating writer bypasses the advisory lock. The unique scope
 # constraint rejects the loser; a fresh transaction then reads the winner.
@@ -163,5 +181,5 @@ isolation="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT current_setting('transaction_i
 [[ "$isolation" == "read committed" ]] || { echo "Unexpected default isolation level: $isolation"; exit 1; }
 echo "PASS: concurrency scenarios execute under READ COMMITTED"
 
-psql -v ON_ERROR_STOP=1 -c "DROP TABLE m1_concurrency_outcomes, m1_concurrency_probe;"
+psql -v ON_ERROR_STOP=1 -c "DROP TABLE m1_lock_observations, m1_concurrency_outcomes, m1_concurrency_probe;"
 echo "M1 independent-connection PostgreSQL concurrency primitive checks passed"
