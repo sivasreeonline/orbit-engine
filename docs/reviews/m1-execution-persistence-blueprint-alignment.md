@@ -122,3 +122,59 @@ These are accurately deferred implementation tests, not failures of the current 
 Before implementation approval, obtain owner decisions for P0-1 through P0-5 and promote the resulting requirements/ADRs into `sky-high-blueprint`. Then update the M1 specification only where those approved decisions require it, preserving the current PostgreSQL evidence and explicit scope exclusions.
 
 This review does not claim the historical research staging archive is approved, does not promote any unapproved decision, and does not authorize implementation.
+
+
+## 8. Cross-repository implementation reality check (2026-11-30)
+
+The current sky-high-platform default branch was inspected recursively. Its tracked tree currently contains only README.md, docs/README.md, and docs/implementation/LOGIN_IMPLEMENTATION_PLAN.md. There is no application source, identity provider integration, session implementation, identity schema, learner table, college membership table, role-assignment table, or authorization middleware at this head. Therefore “reuse Sky High identity, college, batch and student entities” in the Orbit Engine logical data model describes a future dependency, not an existing implementation contract. Do not write foreign keys to imagined tables or assume principal-to-learner mapping is already available.
+
+The current approved Blueprint was read directly at its default branch. Its system architecture explicitly says College-scoped records use college_id directly or through a carefully modeled relationship; membership is checked server-side; client-supplied college identifiers are not authorization evidence; and Student-Only/global entities need an explicit model, not a fake college identifier.
+
+### 8.1 Recommended execution ownership model (engineering recommendation; not yet owner-approved)
+
+Do not model learner product access by overloading tenant_id, college_id, or student_id as interchangeable concepts. They answer different questions:
+
+- **Learner identity:** who is the person? One canonical learner_id across College Model and Student-Only.
+- **Product profile:** which product experience/configuration is active? Separate College Model and Student-Only profiles; not separate human identities.
+- **Organizational membership:** which college currently has a verified relationship with the learner? One active college membership at a time, with history retained according to approved policy.
+- **Execution ownership:** whose source code and attempt evidence is this? The canonical learner.
+- **Execution context:** under which product/organizational context was the attempt created? College Model or Student-Only, with college context only for College Model.
+- **Problem entitlement:** is this learner allowed to use this problem/version in this context? This is a content-access decision, not evidence ownership.
+
+Recommended logical shape for the next design revision:
+
+1. Introduce a first-class execution_scope (or equivalently named context) with a stable opaque ID and an explicit scope kind: COLLEGE or STUDENT_ONLY.
+2. For COLLEGE, require a real college_id and a verified active learner membership at acceptance time. For STUDENT_ONLY, bind the scope to the canonical learner_id and require no college ID. Enforce exactly one valid scope shape with database constraints. Never create a fake college or pseudo-tenant for a personal learner.
+3. Put canonical learner_id and execution_scope_id on snapshots, attempts, and idempotency scope. Keep both: the learner is the evidence owner; the scope captures context. Keep problem/version identity separate.
+4. Make the scope immutable for each accepted attempt. A later college transfer or profile change must not silently rewrite historical evidence context. Transfer and membership-history policy remains a separate Blueprint decision.
+5. Resolve the scope from authenticated server-side identity, verified product profile and membership records. Never accept learner_id, college_id, or scope ID from an untrusted request body as proof of authorization.
+6. Authorize access to source snapshots and attempt evidence separately from problem visibility. A trainer's ability to view an assigned student's evidence must be derived from an explicit role + assignment + resource + purpose policy and enforced on every read/replay/export/background path. TPO or trainer status must not imply unrestricted raw-code access.
+7. Model content visibility/entitlement independently: global/public learning content may be available to Student-Only learners, while institution-private assessments, hidden tests, restricted question pools and confidential institutional content remain unavailable unless separately authorized. Do not infer that portable learning state grants access to private college content.
+
+This is a recommended conceptual model, not a final DDL. Before implementing it, define the canonical learner/profile/membership schema and field-level access policy in the Blueprint, then design exact FKs, uniqueness constraints, temporal membership semantics and deletion behavior. In particular, do not simply make tenant_id nullable and call the problem solved: nullable ownership without a first-class scope makes authorization and idempotency ambiguous.
+
+### 8.2 Login requirement contradiction found in the approved Blueprint
+
+docs/product/LOGIN_REQUIREMENTS.md currently contains a direct contradiction:
+- The goal and authentication-flow sections explicitly require **email OTP-only** and exclude password login/password recovery.
+- The functional-requirements section later requires an email/password field, password visibility toggle and password recovery.
+
+The top-level goal and dedicated authentication-flow section are the coherent, specific direction; the later password bullets appear stale or copied from a password-login template. Engineering recommendation: treat **email OTP-only** as the intended login contract and revise/remove the conflicting password requirements in a Blueprint change, rather than implementing both flows or silently adding passwords. Before production, the OTP provider, expiry, one-time-use, rate limiting, resend cooldown, abuse controls, session issuance/revocation, and recovery/account-change procedures still need explicit decisions. This review records the conflict and recommendation; it does not modify the canonical Blueprint.
+
+### 8.3 Milestone and repository boundary recommendation
+
+Keep Blueprint milestones globally unambiguous (for example, SH-M1 Login Experience and SH-M2 Authentication & Protected Shell), and name Orbit Engine engineering milestones by subsystem (OE-M0 Secure Execution Proof, OE-M1 Core Coding Judge) rather than using bare M0/M1 in cross-repository discussions. Record Orbit Engine as a subsystem of Sky High Platform in the Blueprint only after the product owner confirms the dependency and release sequencing.
+
+The Blueprint's development workflow says features begin with requirements/acceptance criteria and significant technical choices receive ADRs. Accordingly, the next approval-ready artifacts should be Blueprint proposals for:
+- canonical learner/profile/membership identity and product-context model;
+- execution-scope ownership and evidence authorization;
+- content entitlement versus evidence ownership;
+- coding-judge subsystem scope and milestone mapping;
+- queue/outbox/runner trust boundary and operational assumptions;
+- source-code evidence retention/deletion/privacy.
+
+### 8.4 Immediate effect on PR #216
+
+The current six-table PostgreSQL evidence remains valid for the schema that was tested. It does not validate the recommended scope model or prove the application has an authenticated learner context. The current tenant_id NOT NULL schema should therefore remain a **candidate baseline only**. Do not promote it to canonical production schema until the ownership/scope contract is approved and its relational constraints and authorization fixtures are redesigned accordingly.
+
+No application, identity, membership or auth code was changed by this review.
