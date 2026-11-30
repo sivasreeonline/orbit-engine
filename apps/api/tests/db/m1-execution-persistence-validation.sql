@@ -268,6 +268,6 @@ BEGIN
   END IF;
   RAISE NOTICE 'PASS: failed transaction leaves no inserted snapshot';
 END;
-$$;
+$m1$;
 
 SELECT 'M1 PostgreSQL DDL and relational invariant checks passed' AS result;
