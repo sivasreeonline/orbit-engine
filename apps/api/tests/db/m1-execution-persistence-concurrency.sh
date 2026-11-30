@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+psql -v ON_ERROR_STOP=1 <<'SQL'
+DROP TABLE IF EXISTS m1_concurrency_outcomes;
+DROP TABLE IF EXISTS m1_concurrency_probe;
+CREATE TABLE m1_concurrency_probe (
+  scope text PRIMARY KEY,
+  payload text NOT NULL
+);
+CREATE TABLE m1_concurrency_outcomes (
+  scope text PRIMARY KEY,
+  outcome text NOT NULL
+);
+SQL
+
+# Two independent connections serialize on the same advisory key. The second
+# statement snapshot (after the lock wait) must observe the committed winner.
+(
+  psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SELECT pg_advisory_xact_lock(910001);
+INSERT INTO m1_concurrency_probe(scope, payload)
+VALUES ('same-replay', 'payload-v1');
+SELECT pg_sleep(1);
+COMMIT;
+SQL
+) &
+same_pid=$!
+sleep 0.1
+psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SELECT pg_advisory_xact_lock(910001);
+DO $m1$
+DECLARE
+  existing_payload text;
+BEGIN
+  SELECT payload INTO existing_payload
+  FROM m1_concurrency_probe WHERE scope = 'same-replay';
+  IF NOT FOUND THEN
+    INSERT INTO m1_concurrency_probe(scope, payload)
+    VALUES ('same-replay', 'payload-v1');
+  ELSIF existing_payload <> 'payload-v1' THEN
+    RAISE EXCEPTION 'same-key replay observed a different payload';
+  END IF;
+END;
+$m1$;
+COMMIT;
+SQL
+wait "$same_pid"
+
+same_count="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM m1_concurrency_probe WHERE scope = 'same-replay' AND payload = 'payload-v1'")"
+[[ "$same_count" == "1" ]] || { echo "Expected one same-key row, found $same_count"; exit 1; }
+echo "PASS: independent same-key connections create one row and replay the winner"
+
+# Same key, different payload: the later transaction observes the winner and
+# records the conflict outcome rather than creating a second logical row.
+(
+  psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SELECT pg_advisory_xact_lock(910002);
+INSERT INTO m1_concurrency_probe(scope, payload)
+VALUES ('same-conflict', 'winner-payload');
+SELECT pg_sleep(1);
+COMMIT;
+SQL
+) &
+conflict_pid=$!
+sleep 0.1
+psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SELECT pg_advisory_xact_lock(910002);
+DO $m1$
+DECLARE
+  existing_payload text;
+BEGIN
+  SELECT payload INTO existing_payload
+  FROM m1_concurrency_probe WHERE scope = 'same-conflict';
+  IF NOT FOUND THEN
+    INSERT INTO m1_concurrency_probe(scope, payload)
+    VALUES ('same-conflict', 'loser-payload');
+    INSERT INTO m1_concurrency_outcomes(scope, outcome)
+    VALUES ('same-conflict', 'CREATED');
+  ELSIF existing_payload = 'loser-payload' THEN
+    INSERT INTO m1_concurrency_outcomes(scope, outcome)
+    VALUES ('same-conflict', 'REPLAY');
+  ELSE
+    INSERT INTO m1_concurrency_outcomes(scope, outcome)
+    VALUES ('same-conflict', 'CONFLICT_409');
+  END IF;
+END;
+$m1$;
+COMMIT;
+SQL
+wait "$conflict_pid"
+
+conflict_outcome="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT outcome FROM m1_concurrency_outcomes WHERE scope = 'same-conflict'")"
+conflict_count="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM m1_concurrency_probe WHERE scope = 'same-conflict'")"
+[[ "$conflict_outcome" == "CONFLICT_409" && "$conflict_count" == "1" ]] || {
+  echo "Expected one winner and CONFLICT_409, got outcome=$conflict_outcome rows=$conflict_count"
+  exit 1
+}
+echo "PASS: independent same-key conflicting payloads preserve one winner and detect conflict"
+
+# Deliberately collide unrelated scopes on one advisory key. They serialize,
+# but the lock collision must not merge their database uniqueness scopes.
+(
+  psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SELECT pg_advisory_xact_lock(910003);
+INSERT INTO m1_concurrency_probe(scope, payload) VALUES ('collision-a', 'a');
+SELECT pg_sleep(0.7);
+COMMIT;
+SQL
+) &
+collision_a_pid=$!
+sleep 0.1
+(
+  psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+SELECT pg_advisory_xact_lock(910003);
+INSERT INTO m1_concurrency_probe(scope, payload) VALUES ('collision-b', 'b');
+SELECT pg_sleep(0.7);
+COMMIT;
+SQL
+) &
+collision_b_pid=$!
+wait "$collision_a_pid"
+wait "$collision_b_pid"
+collision_count="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM m1_concurrency_probe WHERE scope IN ('collision-a', 'collision-b')")"
+[[ "$collision_count" == "2" ]] || { echo "Advisory collision merged or lost unrelated scopes"; exit 1; }
+echo "PASS: forced advisory-key collision serializes but preserves distinct scopes"
+
+# A non-cooperating writer bypasses the advisory lock. The unique scope
+# constraint rejects the loser; a fresh transaction then reads the winner.
+(
+  psql -v ON_ERROR_STOP=1 <<'SQL'
+BEGIN;
+INSERT INTO m1_concurrency_probe(scope, payload)
+VALUES ('non-cooperating', 'winner');
+SELECT pg_sleep(1);
+COMMIT;
+SQL
+) &
+noncoop_pid=$!
+sleep 0.1
+if psql -v ON_ERROR_STOP=1 -c "INSERT INTO m1_concurrency_probe(scope, payload) VALUES ('non-cooperating', 'loser')" >/tmp/m1-noncoop-loser.log 2>&1; then
+  echo "Expected non-cooperating duplicate insert to fail"
+  wait "$noncoop_pid"
+  exit 1
+fi
+wait "$noncoop_pid"
+retry_payload="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT payload FROM m1_concurrency_probe WHERE scope = 'non-cooperating'")"
+[[ "$retry_payload" == "winner" ]] || { echo "Fresh retry did not observe committed winner"; exit 1; }
+echo "PASS: non-cooperating unique conflict is rejected and fresh retry reads winner"
+
+# Confirm the isolation level required by the design is available and active.
+isolation="$(psql -v ON_ERROR_STOP=1 -Atc "BEGIN ISOLATION LEVEL READ COMMITTED; SHOW transaction_isolation; COMMIT" | tail -n 1)"
+[[ "$isolation" == "read committed" ]] || { echo "Unexpected isolation level: $isolation"; exit 1; }
+echo "PASS: concurrency scenarios execute under READ COMMITTED"
+
+psql -v ON_ERROR_STOP=1 -c "DROP TABLE m1_concurrency_outcomes, m1_concurrency_probe;"
+echo "M1 independent-connection PostgreSQL concurrency primitive checks passed"
