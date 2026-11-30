@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   runner-contract:
-    name: Go format, vet and tests
+    name: Go format, vet, tests and runtime smoke
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -54,3 +54,35 @@ jobs:
 
       - name: Unit tests
         run: go test -race -cover ./...
+
+      - name: Smoke test runner process
+        run: |
+          set -euo pipefail
+          RUNNER_ADDR=127.0.0.1:18080 go run ./cmd/runner > /tmp/sky-high-runner.log 2>&1 &
+          server_pid=$!
+          cleanup() {
+            kill "$server_pid" 2>/dev/null || true
+            wait "$server_pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent http://127.0.0.1:18080/healthz -o /tmp/sky-high-runner-health.json; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/sky-high-runner.log
+            echo "Runner process failed to start or /healthz did not respond"
+            exit 1
+          fi
+          grep -q '"status":"ok"' /tmp/sky-high-runner-health.json
+          ready_status="$(curl --silent --output /tmp/sky-high-runner-ready.json --write-out '%{http_code}' http://127.0.0.1:18080/readyz)"
+          test "$ready_status" = "503"
+          grep -q 'sandbox_executor_not_configured' /tmp/sky-high-runner-ready.json
+          echo "Runner process started; liveness is healthy and readiness correctly remains disabled"
