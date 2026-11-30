@@ -20,6 +20,32 @@ CREATE TABLE m1_concurrency_outcomes (
 );
 SQL
 
+# Synchronize on PostgreSQL's lock catalog rather than relying on scheduler
+# timing. A successful poll proves the first connection owns the requested key.
+wait_for_advisory_lock() {
+  local key="$1"
+  local attempt held
+  for attempt in $(seq 1 100); do
+    held="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = ${key} AND objsubid = 1 AND granted")"
+    if [[ "$held" -ge 1 ]]; then return 0; fi
+    sleep 0.05
+  done
+  echo "Timed out waiting for advisory lock ${key}"
+  return 1
+}
+
+wait_for_advisory_waiter() {
+  local key="$1"
+  local attempt waiting
+  for attempt in $(seq 1 100); do
+    waiting="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 0 AND objid = ${key} AND objsubid = 1 AND NOT granted")"
+    if [[ "$waiting" -ge 1 ]]; then return 0; fi
+    sleep 0.05
+  done
+  echo "Timed out waiting for a blocked advisory-lock waiter ${key}"
+  return 1
+}
+
 # Two independent connections serialize on the same advisory key. The second
 # statement snapshot (after the lock wait) must observe the committed winner.
 (
@@ -34,7 +60,7 @@ COMMIT;
 SQL
 ) &
 same_pid=$!
-sleep 0.1
+wait_for_advisory_lock 910001
 psql -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
@@ -75,7 +101,7 @@ COMMIT;
 SQL
 ) &
 conflict_pid=$!
-sleep 0.1
+wait_for_advisory_lock 910002
 psql -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
@@ -128,7 +154,7 @@ COMMIT;
 SQL
 ) &
 collision_a_pid=$!
-sleep 0.1
+wait_for_advisory_lock 910003
 (
   psql -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
@@ -143,6 +169,7 @@ COMMIT;
 SQL
 ) &
 collision_b_pid=$!
+wait_for_advisory_waiter 910003
 wait "$collision_a_pid"
 wait "$collision_b_pid"
 collision_count="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM m1_concurrency_probe WHERE scope IN ('collision-a', 'collision-b')")"
@@ -156,7 +183,7 @@ echo "PASS: forced advisory-key collision waits for release and preserves distin
 # A non-cooperating writer bypasses the advisory lock. The unique scope
 # constraint rejects the loser; a fresh transaction then reads the winner.
 (
-  psql -v ON_ERROR_STOP=1 <<'SQL'
+  PGAPPNAME=m1-noncoop-winner psql -v ON_ERROR_STOP=1 <<'SQL'
 BEGIN;
 INSERT INTO m1_concurrency_probe(scope, payload)
 VALUES ('non-cooperating', 'winner');
@@ -165,7 +192,15 @@ COMMIT;
 SQL
 ) &
 noncoop_pid=$!
-sleep 0.1
+# Wait until the winner has inserted its uncommitted unique key and entered
+# pg_sleep; only then start the non-cooperating duplicate writer.
+winner_ready=""
+for attempt in $(seq 1 100); do
+  winner_ready="$(psql -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'm1-noncoop-winner' AND state = 'active' AND query LIKE '%pg_sleep%'")"
+  if [[ "$winner_ready" -ge 1 ]]; then break; fi
+  sleep 0.05
+done
+[[ "$winner_ready" -ge 1 ]] || { echo "Timed out waiting for non-cooperating winner insert"; exit 1; }
 if psql -v ON_ERROR_STOP=1 -c "INSERT INTO m1_concurrency_probe(scope, payload) VALUES ('non-cooperating', 'loser')" >/tmp/m1-noncoop-loser.log 2>&1; then
   echo "Expected non-cooperating duplicate insert to fail"
   wait "$noncoop_pid"
