@@ -149,6 +149,15 @@ DECLARE
   v_new_snapshot uuid := gen_random_uuid();
   v_new_attempt uuid := gen_random_uuid();
 BEGIN
+  INSERT INTO execution_attempts
+    (id, execution_id, tenant_id, student_id, action, problem_version_id,
+     code_snapshot_id, language, runtime_version)
+  VALUES
+    ('44444444-4444-4444-8444-444444444443',
+     '55555555-5555-4555-8555-555555555553',
+     v_tenant, v_student, 'SUBMIT', v_problem,
+     '33333333-3333-4333-8333-333333333332', 'JAVA', 'java-25');
+
   PERFORM pg_temp.assert_sqlstate(
     format(
       'INSERT INTO execution_attempts (tenant_id, student_id, action, problem_version_id, code_snapshot_id, language, runtime_version) VALUES (%L, %L, %L, %L, %L, %L, %L)',
@@ -166,7 +175,7 @@ BEGIN
   PERFORM pg_temp.assert_sqlstate(
     format(
       'INSERT INTO submissions (attempt_id, tenant_id, student_id, problem_version_id, action) VALUES (%L, %L, %L, %L, %L)',
-      '44444444-4444-4444-8444-444444444442',
+      '44444444-4444-4444-8444-444444444443',
       '99999999-9999-4999-8999-999999999999', v_student, v_problem, 'SUBMIT'
     ),
     '23503', 'submission tenant must match its attempt');
