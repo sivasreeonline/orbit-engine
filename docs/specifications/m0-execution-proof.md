@@ -3,6 +3,8 @@
 ## Goal
 Prove that the Go runner can execute Java 25 and Python 3.14 programs on separate Linux infrastructure with strict resource limits and reliable cleanup. M0 is a security and operability proof, not a student-facing product release.
 
+The capacity acceptance target is defined in ADR-0018: at least 150 simultaneously active, isolated student executions, with no capacity-wait queue. M0 local development validates sandbox correctness and isolation; the final 150-way capacity proof requires a separately approved, appropriately sized Linux test environment.
+
 ## Deliverables
 1. Linux host decision and reproducible provisioning.
 2. OCI runtime and gVisor/runsc compatibility proof.
@@ -13,6 +15,9 @@ Prove that the Go runner can execute Java 25 and Python 3.14 programs on separat
 7. Structured execution result and correlation ID.
 8. Automated security, correctness, reliability and performance tests.
 9. Runbook for deploy, upgrade, stop, drain and incident response.
+10. Immediate slot reservation and dispatch path that does not queue accepted executions behind capacity.
+11. Capacity model for at least 150 ready execution slots, including measured sandbox budgets, host/runtime overhead and operational headroom.
+12. Fail-fast capacity-exhaustion response; no silent capacity backlog.
 
 ## Minimum test programs
 - Normal output and exit code.
@@ -39,6 +44,10 @@ Prove that the Go runner can execute Java 25 and Python 3.14 programs on separat
 - Infrastructure failure is distinct from student verdict.
 - Logs are structured and correlated; no hidden test content or secrets are logged.
 - Performance and concurrency limits are measured on chosen host; no capacity is assumed in advance.
+- A target-capacity test proves 150 distinct students' sandboxes reach RUNNING in the same test window without waiting for earlier executions to finish.
+- The test includes both Java 25 and Python 3.14, and records request-to-start latency, active sandboxes, CPU/memory, throttling, failures and cleanup.
+- If immediate capacity is unavailable, the request fails fast with a typed capacity-unavailable response; it is not left waiting in an execution-capacity queue.
+- Exact dispatch-start latency SLO, host sizing, headroom and cost are recorded from evidence before any production infrastructure decision.
 
 ## M0 exclusions
-No public API, trainer analytics, AI feedback, multi-region scaling or production certification. A passing proof permits integration testing, not automatic production approval.
+No public API, trainer analytics, AI feedback, multi-region scaling or production certification. A passing proof permits integration testing, not automatic production approval. No paid infrastructure is authorized by this specification.
