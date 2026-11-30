@@ -19,7 +19,7 @@ Resolve decisions with evidence. These items must not block unrelated mock-backe
 | D-013 | Code editor choice | M1 UI | Evaluate Monaco and CodeMirror with license/performance review |
 | D-014 | Comparator defaults and normalization | M1 | Exact output first; explicit per-problem policy |
 | D-015 | Hidden-test result granularity | M1 | Aggregate only; no case input/expected output |
-| D-016 | Concurrency and throughput targets | Pilot | **Owner-confirmed minimum: 150 simultaneous active isolated executions; no capacity-wait queue.** Provision at least 150 ready slots; fail fast with typed capacity-unavailable if immediate reservation fails. Prove with mixed Java/Python 150-way load test; derive host sizing, headroom and dispatch-start SLO from measurements. See ADR-0018. |
+| D-016 | Concurrency and throughput targets | Pilot | **Owner-confirmed final-year target: 500 simultaneous active isolated executions; no capacity-wait queue.** 150 and 300 are intermediate proof milestones. Prepare capacity before assessment; fail fast with typed capacity-unavailable if immediate reservation fails. Prove 500-way synchronized burst with mixed Java/Python workloads; derive host sizing, headroom and dispatch-start SLO from measurements. See ADR-0018 and ADR-0019. |
 | D-017 | Student source/log retention | Pilot | Define privacy, consent and deletion policy |
 | D-018 | Multi-tenancy schema strategy | M1 | Reuse Sky High tenant/college model |
 | D-019 | Authentication integration | M1 | Reuse Sky High identity provider/contracts |

@@ -3,7 +3,7 @@
 ## Goal
 Prove that the Go runner can execute Java 25 and Python 3.14 programs on separate Linux infrastructure with strict resource limits and reliable cleanup. M0 is a security and operability proof, not a student-facing product release.
 
-The capacity acceptance target is defined in ADR-0018: at least 150 simultaneously active, isolated student executions, with no capacity-wait queue. M0 local development validates sandbox correctness and isolation; the final 150-way capacity proof requires a separately approved, appropriately sized Linux test environment.
+The capacity requirements are defined in ADR-0018 and ADR-0019: 150 simultaneous active isolated executions is an intermediate milestone; the final-year acceptance target is 500 simultaneously active isolated student executions, including a synchronized request burst and no capacity-wait queue. M0 local development validates sandbox correctness and isolation; final 500-way capacity proof requires a separately approved, appropriately sized Linux test environment.
 
 ## Deliverables
 1. Linux host decision and reproducible provisioning.
