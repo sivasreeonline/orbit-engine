@@ -158,6 +158,14 @@ DECLARE
   v_execution_submit_version uuid := gen_random_uuid();
   v_attempt_idem uuid := gen_random_uuid();
   v_execution_idem uuid := gen_random_uuid();
+  v_tenant_problem uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
+  v_tenant_version uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3';
+  v_archived_problem uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4';
+  v_archived_version uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb4';
+  v_stale_problem uuid := 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5';
+  v_stale_version uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb5';
+  v_current_version uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb6';
+  v_authorized boolean;
 BEGIN
   INSERT INTO problems (id, tenant_id, slug, lifecycle_status)
   VALUES (v_other_problem, v_tenant, 'm1-validation-draft', 'DRAFT');
@@ -169,6 +177,86 @@ BEGIN
     (v_other_version, v_other_problem, 1, 'M1 validation fixture', 'Easy',
      'Validation', 'Disposable validation fixture', 'Not for publication',
      'No output', NULL);
+
+  INSERT INTO problems (id, tenant_id, slug, lifecycle_status)
+  VALUES
+    (v_tenant_problem, v_tenant, 'm1-validation-tenant-published', 'DRAFT'),
+    (v_archived_problem, v_tenant, 'm1-validation-archived', 'DRAFT'),
+    (v_stale_problem, v_tenant, 'm1-validation-stale', 'DRAFT');
+
+  INSERT INTO problem_versions
+    (id, problem_id, version_number, title, difficulty, category, summary,
+     statement, output_format, published_at)
+  VALUES
+    (v_tenant_version, v_tenant_problem, 1, 'Tenant published fixture', 'Easy',
+     'Validation', 'Tenant current version', 'Disposable fixture', 'No output', now()),
+    (v_archived_version, v_archived_problem, 1, 'Archived fixture', 'Easy',
+     'Validation', 'Archived version', 'Disposable fixture', 'No output', now()),
+    (v_stale_version, v_stale_problem, 1, 'Stale fixture v1', 'Easy',
+     'Validation', 'Old published version', 'Disposable fixture', 'No output', now()),
+    (v_current_version, v_stale_problem, 2, 'Current fixture v2', 'Easy',
+     'Validation', 'Current published version', 'Disposable fixture', 'No output', now());
+
+  UPDATE problems SET current_version_id = v_tenant_version,
+    lifecycle_status = 'PUBLISHED' WHERE id = v_tenant_problem;
+  UPDATE problems SET current_version_id = v_archived_version,
+    lifecycle_status = 'ARCHIVED' WHERE id = v_archived_problem;
+  UPDATE problems SET current_version_id = v_current_version,
+    lifecycle_status = 'PUBLISHED' WHERE id = v_stale_problem;
+
+  SELECT EXISTS (
+    SELECT 1 FROM problem_versions pv JOIN problems p ON p.id = pv.problem_id
+    WHERE pv.id = v_problem AND pv.id = p.current_version_id
+      AND pv.published_at IS NOT NULL AND p.lifecycle_status = 'PUBLISHED'
+      AND (p.tenant_id IS NULL OR p.tenant_id = v_tenant)
+  ) INTO v_authorized;
+  IF NOT v_authorized THEN RAISE EXCEPTION 'Global published current problem should be visible'; END IF;
+  RAISE NOTICE 'PASS: global published current problem is authorized';
+
+  SELECT EXISTS (
+    SELECT 1 FROM problem_versions pv JOIN problems p ON p.id = pv.problem_id
+    WHERE pv.id = v_tenant_version AND pv.id = p.current_version_id
+      AND pv.published_at IS NOT NULL AND p.lifecycle_status = 'PUBLISHED'
+      AND (p.tenant_id IS NULL OR p.tenant_id = v_tenant)
+  ) INTO v_authorized;
+  IF NOT v_authorized THEN RAISE EXCEPTION 'Matching-tenant published current problem should be visible'; END IF;
+  RAISE NOTICE 'PASS: matching-tenant published current problem is authorized';
+
+  SELECT EXISTS (
+    SELECT 1 FROM problem_versions pv JOIN problems p ON p.id = pv.problem_id
+    WHERE pv.id = v_tenant_version AND pv.id = p.current_version_id
+      AND pv.published_at IS NOT NULL AND p.lifecycle_status = 'PUBLISHED'
+      AND (p.tenant_id IS NULL OR p.tenant_id = '99999999-9999-4999-8999-999999999999')
+  ) INTO v_authorized;
+  IF v_authorized THEN RAISE EXCEPTION 'Wrong tenant must not see tenant-owned problem'; END IF;
+  RAISE NOTICE 'PASS: wrong tenant is denied tenant-owned problem';
+
+  SELECT EXISTS (
+    SELECT 1 FROM problem_versions pv JOIN problems p ON p.id = pv.problem_id
+    WHERE pv.id = v_other_version AND pv.id = p.current_version_id
+      AND pv.published_at IS NOT NULL AND p.lifecycle_status = 'PUBLISHED'
+      AND (p.tenant_id IS NULL OR p.tenant_id = v_tenant)
+  ) INTO v_authorized;
+  IF v_authorized THEN RAISE EXCEPTION 'Draft problem must not be authorized'; END IF;
+  RAISE NOTICE 'PASS: draft problem is denied';
+
+  SELECT EXISTS (
+    SELECT 1 FROM problem_versions pv JOIN problems p ON p.id = pv.problem_id
+    WHERE pv.id = v_archived_version AND pv.id = p.current_version_id
+      AND pv.published_at IS NOT NULL AND p.lifecycle_status = 'PUBLISHED'
+      AND (p.tenant_id IS NULL OR p.tenant_id = v_tenant)
+  ) INTO v_authorized;
+  IF v_authorized THEN RAISE EXCEPTION 'Archived problem must not be authorized'; END IF;
+  RAISE NOTICE 'PASS: archived problem is denied';
+
+  SELECT EXISTS (
+    SELECT 1 FROM problem_versions pv JOIN problems p ON p.id = pv.problem_id
+    WHERE pv.id = v_stale_version AND pv.id = p.current_version_id
+      AND pv.published_at IS NOT NULL AND p.lifecycle_status = 'PUBLISHED'
+      AND (p.tenant_id IS NULL OR p.tenant_id = v_tenant)
+  ) INTO v_authorized;
+  IF v_authorized THEN RAISE EXCEPTION 'Stale published version must not be authorized'; END IF;
+  RAISE NOTICE 'PASS: stale published problem version is denied';
 
   INSERT INTO execution_attempts
     (id, execution_id, tenant_id, student_id, action, problem_version_id,
