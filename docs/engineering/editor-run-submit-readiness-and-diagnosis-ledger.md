@@ -162,3 +162,32 @@ After each change:
 6. Replace `MockExecutionAdapter` only after gates pass; then run the editor Run/Submit acceptance matrix and record visible output evidence.
 
 No production deployment, paid infrastructure or execution-gate enablement is authorized by this documentation change.
+
+
+## 9. Continued engineering session — runner protocol v2 (2026-12-02)
+
+### Contract change under review
+- PR #221: https://github.com/sivasreeonline/orbit-engine/pull/221
+- Branch: `feat/runner-protocol-v2-contract-dec2026`
+- Scope: request protocol, validation tests and protocol/runner documentation only; executor remains unconfigured.
+- Explicit v2 semantics: non-PII correlation ID; immutable `sha256:<64 lowercase hex>` image digest; `EXACT_BYTES` comparator only; writable filesystem byte and inode caps; absolute UTC Unix-millisecond deadline; opaque non-bearer cancellation reference.
+- Tenant identity/ownership remains derived from authenticated service envelope and artifact authorization. No student-provided tenant field is introduced.
+- Protocol v1 is rejected; main has no active executor/queue consumer. Any stacked feature branch must reconcile to v2 before integration.
+
+### CI diagnosis record
+| ID | Symptom | Root cause | Correction / follow-up | Prevention |
+|---|---|---|---|---|
+| D-LOCAL-008 | PR #221 Go Runner CI failed at “Check formatting” before vet/tests | GitHub `gofmt -l .` identified `internal/protocol/types.go` and `internal/protocol/validate_test.go` as unformatted | Applied gofmt-equivalent formatting and pushed follow-up commits; rerun Go CI on latest PR head before considering the gate passed | Run `gofmt -w` on every changed Go file before push; keep CI format gate |
+| D-LOCAL-009 | API CI job passed typecheck, unit tests, migrations, immutability checks and Worker dry-run, then failed dependency audit | Existing API dependency tree resolves vulnerable `ws 8.0.0–8.22.2` via `miniflare` → `wrangler`; npm audit reports GHSA-37g9-w4hg-h9qr, high severity, and recommends a breaking `npm audit fix --force` downgrade | Tracked as a pre-existing dependency/security gate to investigate separately; do not force downgrade Wrangler or ignore audit. Confirm a compatible patched Wrangler/miniflare dependency path and run audit/tests before changing versions | Preserve full audit report and dependency chain; never use `npm audit fix --force` without reviewing its proposed version changes |
+
+### Current validation interpretation
+- Initial PR head: Go format gate failed; Go vet/tests were skipped. This was a formatting failure, not evidence of protocol logic failure.
+- Initial PR head: web CI passed; API typecheck/tests/migrations/Worker dry-run passed; API dependency audit failed on the above transitive `ws` advisory.
+- Latest formatted commit CI was pending at the time of this ledger update. Do not record Go tests/vet as passed until latest-head job reports success.
+- Go vulnerability scan, secret scan and Trivy scan passed on the initial PR head; latest-head reruns must be checked.
+
+### Next action
+1. Confirm latest PR #221 Go format/vet/race-test run.
+2. Confirm latest PR #221 web/API CI; separately resolve or explicitly gate the existing Wrangler/miniflare/ws audit finding.
+3. Review protocol v2 against all stacked runner PRs before merging.
+4. Do not implement containerd executor until protocol contract is accepted and M0-A host proof is complete.
