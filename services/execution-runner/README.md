@@ -7,7 +7,7 @@ The canonical Go module path is `github.com/sivasreeonline/orbit-engine/services
 ## Current capabilities
 - Loopback-only HTTP health endpoint: `GET /healthz`.
 - Readiness endpoint returns HTTP 503 until a sandbox executor is configured.
-- Versioned internal execution request types and strict structural validation.
+- Versioned internal execution request types and strict structural validation (protocol v2).
 - An executor interface with a safe unconfigured implementation.
 - Unit tests for health/readiness, request validation and disabled execution.
 - Go vulnerability analysis is performed by govulncheck v1.9.0 in GitHub Actions.
@@ -42,9 +42,9 @@ The default listener is `127.0.0.1:8080`.
 Health does not imply readiness.
 
 ## M0 next gates
-1. Select a supported Linux host and architecture.
-2. Select OCI engine and validate gVisor compatibility.
-3. Implement ephemeral sandbox lifecycle behind the Executor interface.
+1. Select and qualify a dedicated Linux host for the canonical containerd + gVisor runsc track; Docker Engine/Desktop is not the execution path.
+2. Pin and verify containerd/runsc and Java 25/Python 3.14 runtime images.
+3. Implement an ephemeral sandbox lifecycle behind the Executor interface only after the host proof.
 4. Enforce network denial, non-root identity, CPU, memory, PID, wall-clock, filesystem and output limits.
-5. Add cancellation, process-tree cleanup, idempotent result persistence and adversarial tests.
-6. Complete security review before enabling execution.
+5. Add authenticated dispatch, artifact verification, cancellation, process-tree cleanup, idempotency and restart recovery.
+6. Complete the real-host adversarial proof and independent security review before enabling execution.
