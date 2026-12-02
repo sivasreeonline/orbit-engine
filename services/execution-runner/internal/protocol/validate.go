@@ -82,6 +82,40 @@ func (request ExecutionRequest) Validate() error {
 	return nil
 }
 
+
+ // ValidateAgainstPolicy checks the structurally valid request against maxima
+ // supplied by trusted server-side policy. Student input must never choose the
+ // maximum policy itself.
+ func (request ExecutionRequest) ValidateAgainstPolicy(maximum ResourceLimits) error {
+  if err := request.Validate(); err != nil {
+   return err
+  }
+
+  limits := []struct {
+   field string
+   value int64
+   max   int64
+  }{
+   {"cpuQuotaMillis", request.Limits.CPUQuotaMillis, maximum.CPUQuotaMillis},
+   {"memoryBytes", request.Limits.MemoryBytes, maximum.MemoryBytes},
+   {"wallTimeMillis", request.Limits.WallTimeMillis, maximum.WallTimeMillis},
+   {"processLimit", request.Limits.ProcessLimit, maximum.ProcessLimit},
+   {"outputBytes", request.Limits.OutputBytes, maximum.OutputBytes},
+   {"filesystemBytes", request.Limits.FilesystemBytes, maximum.FilesystemBytes},
+   {"filesystemInodes", request.Limits.FilesystemInodes, maximum.FilesystemInodes},
+  }
+
+  for _, limit := range limits {
+   if limit.max <= 0 {
+    return fieldError("policy.limits."+limit.field, "must be positive")
+   }
+   if limit.value > limit.max {
+    return fieldError("limits."+limit.field, "exceeds trusted policy maximum")
+   }
+  }
+  return nil
+}
+
 func validateSHA256Digest(field string, value string, requirePrefix bool) error {
 	digestValue := value
 	if requirePrefix {
