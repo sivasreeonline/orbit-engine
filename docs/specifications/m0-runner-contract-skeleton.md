@@ -9,14 +9,15 @@ The first Go runner commit is a contract and process-health skeleton only. It do
 - GET /healthz returns process health only.
 - GET /readyz returns 503 with sandbox_executor_not_configured.
 - The only executor implementation fails closed with ErrSandboxNotConfigured.
-- Request types refer to opaque source artifact and test bundle IDs. They do not embed code or test data.
-- Structural validation requires version, IDs, action, language, runtime, 64-digit SHA-256 and positive resource limits.
+- Execution request contract is protocol v2; v1 is rejected because it lacks required execution policy fields.
+- Requests carry opaque source artifact and test bundle IDs, source SHA-256 and immutable runtime image digest; they do not embed code or test data.
+- Structural validation requires a non-PII correlation ID, supported action/language, exact-byte comparison policy, positive deadline, opaque cancellation reference and positive CPU/memory/wall/PID/filesystem/output limits.
 
 ## Not yet implemented
 - Queue or pull consumer.
-- Service-to-service authentication.
+- Service-to-service authentication and trusted tenant/policy envelope.
 - Artifact retrieval and hash verification.
-- Runtime image resolution.
+- Runtime image resolution and digest allow-list.
 - OCI/gVisor invocation.
 - Resource enforcement and network isolation.
 - Test harness and verdict calculation.
