@@ -231,3 +231,6 @@ Update diagnosis statuses:
 - PR #159 is explicitly marked blocked/noncanonical because it uses Docker Engine. Do not merge it as the execution path or silently preserve its v1 adapter.
 - Follow-up issue #222 tracks mapping trusted dispatch/artifact/policy data into protocol v2 on the canonical containerd + gVisor path. Required fields must come from trusted API/runner context; student input must not set runtime digest, comparison policy, limits, deadline or cancellation.
 - PR #221 remains draft. Its CI is green, but the protocol must be reconciled into the canonical stacked branch before any executor integration or merge sequence is approved.
+
+### M0-A decision update
+Issue #162 was updated with the owner-confirmed runtime decision: containerd 2.x + gVisor runsc; Docker Engine/Desktop excluded (D-002 resolved for canonical M0). The initial dedicated host candidate is Ubuntu Server 24.04 LTS x86_64, systemd/cgroup v2, 4 vCPU/8 GiB/40 GiB disposable disk. Provider/architecture selection and any spend approval remain outstanding; no host was provisioned.
