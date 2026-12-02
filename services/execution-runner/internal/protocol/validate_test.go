@@ -103,7 +103,6 @@ func TestExecutionRequestValidateRejectsWhitespaceAndMissingIDs(t *testing.T) {
 	}
 }
 
-
 func TestExecutionRequestValidateAgainstTrustedPolicy(t *testing.T) {
 	t.Parallel()
 
