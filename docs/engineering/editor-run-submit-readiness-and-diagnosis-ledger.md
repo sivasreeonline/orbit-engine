@@ -205,3 +205,8 @@ The latest protocol test set now includes 7 resource-policy exceedance cases and
 - Wrangler pin updated from `4.158.0` to `4.170.0` in PR #221 after the CI audit reported GHSA-37g9-w4hg-h9qr in the older `ws` transitive dependency chain.
 - On latest head `8989975f65a0acfbff0c173a5d9276d26a4f3a91`, npm dependency installation, API typecheck and API unit tests passed. PostgreSQL migration/immutability, Worker dry-run and final dependency audit were still running at this note.
 - Do not mark the audit finding resolved until the final `npm audit --audit-level=high` step passes on the updated dependency tree.
+
+### Audit remediation diagnosis — exact transitive patch
+- Wrangler 4.170.0 alone did **not** fix the audit: CI still resolved `ws` 8.22.2 via Miniflare and reported GHSA-37g9-w4hg-h9qr. This disproved the initial upgrade-only hypothesis.
+- Advisory research identified the patched 8.x release as `ws@8.23.0`. PR #221 now has a root npm override to exact `8.23.0`; no audit suppression or force downgrade was used.
+- Latest-head audit and compatibility validation are pending. Keep the finding open until `npm audit --audit-level=high` passes on the exact branch head.
