@@ -191,3 +191,12 @@ No production deployment, paid infrastructure or execution-gate enablement is au
 2. Confirm latest PR #221 web/API CI; separately resolve or explicitly gate the existing Wrangler/miniflare/ws audit finding.
 3. Review protocol v2 against all stacked runner PRs before merging.
 4. Do not implement containerd executor until protocol contract is accepted and M0-A host proof is complete.
+
+### Additional protocol policy-bound validation
+PR #221 now also adds `ExecutionRequest.ValidateAgainstPolicy(maximum ResourceLimits)`. Structural validation rejects missing/non-positive limits; policy validation compares all seven resource dimensions against trusted server-owned maxima and rejects invalid maxima or any requested value above policy. Tests cover each over-limit dimension. The control-plane/runner integration must pass the trusted maximum—not derive it from student input.
+
+| ID | Symptom | Root cause | Correction / prevention |
+|---|---|---|---|
+| D-LOCAL-010 | Go CI format gate failed again after adding trusted policy-bound tests | The new block in `validate_test.go` was inserted without applying gofmt to the complete file | Replaced the test file with gofmt-formatted content and pushed follow-up commit; latest-head Go CI must be checked. Always run gofmt on the full changed Go file after inserting test blocks, even if the previous version passed formatting. |
+
+The latest protocol test set now includes 7 resource-policy exceedance cases and an invalid trusted maximum case. Do not count these tests as passing until the latest PR head's race-enabled Go test job completes successfully.
