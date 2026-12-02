@@ -234,3 +234,22 @@ Update diagnosis statuses:
 
 ### M0-A decision update
 Issue #162 was updated with the owner-confirmed runtime decision: containerd 2.x + gVisor runsc; Docker Engine/Desktop excluded (D-002 resolved for canonical M0). The initial dedicated host candidate is Ubuntu Server 24.04 LTS x86_64, systemd/cgroup v2, 4 vCPU/8 GiB/40 GiB disposable disk. Provider/architecture selection and any spend approval remain outstanding; no host was provisioned.
+
+
+### WSL / local gVisor compatibility evidence — 2026-12-02
+- Existing local WSL result (recorded in PR #218): ARM64 BusyBox task launched under gVisor; host CPU/memory cgroup propagation was observed.
+- The test encountered host `pids.max=64`; the sandbox stopped and a host PID-limit event was generated.
+- This is compatibility/development evidence only. It is not the dedicated Ubuntu Server 24.04 x86_64 M0-A host proof, does not establish guest PID enforcement, and does not prove Java 25/Python 3.14 compile/run behavior or hostile-workload isolation.
+- Do not repeat the basic BusyBox launch as though it were new evidence. The next useful local diagnostic is to separate host PID pressure from guest PID enforcement, capture the exact WSL kernel/architecture/cgroup/runtime versions, and verify cleanup after the stopped task.
+- Issue #162 was updated to preserve these boundaries and list the remaining dedicated-host qualification steps. No host was provisioned and no spend was authorized.
+
+| ID | Symptom / result | Interpretation | Correct next action | Prevention |
+|---|---|---|---|---|
+| D-LOCAL-011 | WSL gVisor sandbox stopped with host `pids.max=64`; host PID-limit event observed | Host PID ceiling was reached; this does not by itself prove the guest PID limit is enforced or that runsc isolation failed | Capture host and guest PID limit values separately; verify host process/task count and cleanup; run a bounded guest PID-limit test only after host has safe headroom | Always distinguish host PID exhaustion from guest PID enforcement; record both limits and event counters |
+
+### Current next action after WSL compatibility
+1. Do not repeat the ARM64 BusyBox smoke test.
+2. If continuing locally, collect read-only WSL/kernel/architecture/cgroup/containerd/runsc versions and inspect task/workspace cleanup; label all results compatibility-only.
+3. Do not treat WSL as the M0 host qualification or 150/500-concurrency proof.
+4. M0-A remains blocked on selection/approval of a dedicated disposable Ubuntu Server 24.04 LTS x86_64 host. After approval, run the canonical branch's `scripts/m0/check-host.sh` and preserve raw output.
+5. Keep the executor, qualification gate and student Run/Submit disabled until the dedicated-host evidence and independent review pass.
