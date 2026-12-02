@@ -103,6 +103,51 @@ func TestExecutionRequestValidateRejectsWhitespaceAndMissingIDs(t *testing.T) {
 	}
 }
 
+
+func TestExecutionRequestValidateAgainstTrustedPolicy(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		mutate func(*ExecutionRequest)
+	}{
+		{name: "cpu quota", mutate: func(request *ExecutionRequest) { request.Limits.CPUQuotaMillis++ }},
+		{name: "memory", mutate: func(request *ExecutionRequest) { request.Limits.MemoryBytes++ }},
+		{name: "wall time", mutate: func(request *ExecutionRequest) { request.Limits.WallTimeMillis++ }},
+		{name: "process count", mutate: func(request *ExecutionRequest) { request.Limits.ProcessLimit++ }},
+		{name: "output bytes", mutate: func(request *ExecutionRequest) { request.Limits.OutputBytes++ }},
+		{name: "filesystem bytes", mutate: func(request *ExecutionRequest) { request.Limits.FilesystemBytes++ }},
+		{name: "filesystem inodes", mutate: func(request *ExecutionRequest) { request.Limits.FilesystemInodes++ }},
+	}
+
+	for _, test := range tests {
+		test := test
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			request := validRequest()
+			maximum := request.Limits
+			test.mutate(&request)
+
+			if err := request.ValidateAgainstPolicy(maximum); !errors.Is(err, ErrInvalidRequest) {
+				t.Fatalf("error = %v, want ErrInvalidRequest for limit above trusted policy", err)
+			}
+		})
+	}
+}
+
+func TestExecutionRequestValidateAgainstPolicyRejectsInvalidMaximum(t *testing.T) {
+	t.Parallel()
+
+	request := validRequest()
+	maximum := request.Limits
+	maximum.MemoryBytes = 0
+
+	if err := request.ValidateAgainstPolicy(maximum); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("error = %v, want ErrInvalidRequest for invalid policy maximum", err)
+	}
+}
+
 func TestExecutionRequestJSONRoundTrip(t *testing.T) {
 	t.Parallel()
 
