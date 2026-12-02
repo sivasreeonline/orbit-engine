@@ -210,3 +210,18 @@ The latest protocol test set now includes 7 resource-policy exceedance cases and
 - Wrangler 4.170.0 alone did **not** fix the audit: CI still resolved `ws` 8.22.2 via Miniflare and reported GHSA-37g9-w4hg-h9qr. This disproved the initial upgrade-only hypothesis.
 - Advisory research identified the patched 8.x release as `ws@8.23.0`. PR #221 now has a root npm override to exact `8.23.0`; no audit suppression or force downgrade was used.
 - Latest-head audit and compatibility validation are pending. Keep the finding open until `npm audit --audit-level=high` passes on the exact branch head.
+
+### Latest-head verification — protocol v2 + dependency audit (2026-12-02)
+- PR #221 latest validated head: `4fd37f6261ec2cb4790f4e9ec9877ec8095be35d`.
+- Go Runner CI: **passed** — gofmt, `go vet ./...`, and `go test -race -cover ./...`.
+- API/web CI: **passed** — web typecheck, tests, production build and audit; API typecheck/tests, PostgreSQL migrations/re-application, fixture/immutability checks, Worker dry-run and API `npm audit --audit-level=high`.
+- Go vulnerability scan: **passed**.
+- Secret scan: **passed**.
+- Trivy dependency/container scan: **passed**.
+- The exact `ws@8.23.0` npm override resolved the audit finding after Wrangler 4.170.0 alone failed to update the vulnerable transitive `ws` copy. No audit suppression, forced downgrade or unsafe runtime fallback was used.
+- PR #221 remains draft for contract review and cross-branch compatibility; CI success does not enable execution or qualify containerd/runsc.
+
+Update diagnosis statuses:
+- D-LOCAL-008: resolved by gofmt; latest Go CI passes.
+- D-LOCAL-009: resolved for this dependency tree by exact `ws@8.23.0` override; latest API audit passes. Recheck after any Wrangler/Miniflare upgrade.
+- D-LOCAL-010: resolved by formatting the full test file; latest Go CI passes.
