@@ -4,7 +4,7 @@
 - Repository: `sivasreeonline/orbit-engine`
 - Canonical repository: GitHub `main`; implementation work is performed on feature branches and reviewed through PRs.
 - GitHub `main` inspected for this record: `c882693517f55f20d8d4fab314ed6f77bedc642c`.
-- Local validation environment: Windows PowerShell, checkout path `C:\\GitHub\\orbit-engine`, PostgreSQL 17.12, Wrangler 4.158.0, Node/npm as installed locally.
+- Local validation environment: Windows PowerShell, checkout path `C:\GitHub\orbit-engine`, PostgreSQL 17.12, Wrangler 4.158.0, Node/npm as installed locally.
 - Local checkout SHA and `git status` were not captured during the validation session; do not assume local working tree equals the inspected GitHub SHA.
 
 ## 1. User-visible goal
@@ -101,9 +101,9 @@ Do not replace the mock adapter or enable student execution until the approved M
 
 | ID | Symptom / failed command | Root cause | Correct action | Prevention |
 |---|---|---|---|---|
-| D-LOCAL-001 | From repo root, `.\migrations\0001...` reported file not found | Migration files are under `apps/api/migrations`, not root `migrations` | From `C:\\GitHub\\orbit-engine`, use `.\apps\api\migrations\0001_problem_catalog.sql` and `0002_seed_two_sum.sql` | Check `Get-Location` and `Test-Path` before running file commands |
+| D-LOCAL-001 | From repo root, `.\migrations\0001...` reported file not found | Migration files are under `apps/api/migrations`, not root `migrations` | From `C:\GitHub\orbit-engine`, use `.\apps\api\migrations\0001_problem_catalog.sql` and `0002_seed_two_sum.sql` | Check `Get-Location` and `Test-Path` before running file commands |
 | D-LOCAL-002 | From `apps/api`, `npm --prefix apps/api test` searched `apps/api/apps/api/package.json` | Prefix was relative to current directory and duplicated the path | In `apps/api`, run `npm test`; from repo root, use `npm --prefix apps/api test` | Use the command matching the current working directory |
-| D-LOCAL-003 | From `apps/api`, `Get-Content .\\apps\\api\\package.json` failed | Same relative-path duplication | Run `Get-Content .\\package.json` from `apps/api` | Verify path relative to current directory |
+| D-LOCAL-003 | From `apps/api`, `Get-Content .\apps\api\package.json` failed | Same relative-path duplication | Run `Get-Content .\package.json` from `apps/api` | Verify path relative to current directory |
 | D-LOCAL-004 | First migration emitted NOTICE that trigger did not exist before DROP TRIGGER | First-time idempotent trigger replacement | Continue when SQL completes and transaction commits; verify `schema_migrations` | Treat NOTICE separately from ERROR; verify committed migration row |
 | D-LOCAL-005 | Protected API endpoint returns `AUTH_PROVIDER_NOT_CONFIGURED` | Identity provider intentionally unconfigured | Keep fail-closed; integrate real provider under issue #161 | Never add mock identity headers, hard-coded user/tenant, or bypass auth |
 | D-LOCAL-006 | `problem_catalog_list_failed` appears on test stderr | Intentional error-path test logs a correlation ID while verifying no detail leakage | Test is passing when Vitest reports the test passed and exit code is 0 | Check test summary and exit code, not stderr alone |
@@ -111,19 +111,19 @@ Do not replace the mock adapter or enable student execution until the approved M
 
 ## 6. Command location quick reference
 
-### From repository root: `C:\\GitHub\\orbit-engine`
+### From repository root: `C:\GitHub\orbit-engine`
 
 ```powershell
 Get-Location
-Test-Path .\\apps\\api\\migrations\\0001_problem_catalog.sql
-psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f .\\apps\\api\\migrations\\0001_problem_catalog.sql
-psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f .\\apps\\api\\migrations\\0002_seed_two_sum.sql
+Test-Path .\apps\api\migrations\0001_problem_catalog.sql
+psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f .\apps\api\migrations\0001_problem_catalog.sql
+psql "$env:DATABASE_URL" -v ON_ERROR_STOP=1 -f .\apps\api\migrations\0002_seed_two_sum.sql
 npm --prefix apps/api test
 ```
 
 Before reapplying migrations, check `schema_migrations`. The two migrations are guarded/re-applicable in development, but do not rerun them as a reflex or assume a database reset is needed.
 
-### From API directory: `C:\\GitHub\\orbit-engine\\apps\\api`
+### From API directory: `C:\GitHub\orbit-engine\apps\api`
 
 ```powershell
 Get-Location
