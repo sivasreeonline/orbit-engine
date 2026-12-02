@@ -225,3 +225,9 @@ Update diagnosis statuses:
 - D-LOCAL-008: resolved by gofmt; latest Go CI passes.
 - D-LOCAL-009: resolved for this dependency tree by exact `ws@8.23.0` override; latest API audit passes. Recheck after any Wrangler/Miniflare upgrade.
 - D-LOCAL-010: resolved by formatting the full test file; latest Go CI passes.
+
+### Cross-branch protocol compatibility diagnosis
+- Main has no active executor/queue consumer, but the stacked Docker-based PR #159 contains a legacy v1 `executionRequestFromArtifact` adapter in `internal/runner/artifact_executor.go`.
+- PR #159 is explicitly marked blocked/noncanonical because it uses Docker Engine. Do not merge it as the execution path or silently preserve its v1 adapter.
+- Follow-up issue #222 tracks mapping trusted dispatch/artifact/policy data into protocol v2 on the canonical containerd + gVisor path. Required fields must come from trusted API/runner context; student input must not set runtime digest, comparison policy, limits, deadline or cancellation.
+- PR #221 remains draft. Its CI is green, but the protocol must be reconciled into the canonical stacked branch before any executor integration or merge sequence is approved.
