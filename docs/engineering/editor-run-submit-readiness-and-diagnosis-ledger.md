@@ -183,7 +183,7 @@ No production deployment, paid infrastructure or execution-gate enablement is au
 ### Current validation interpretation
 - Initial PR head: Go format gate failed; Go vet/tests were skipped. This was a formatting failure, not evidence of protocol logic failure.
 - Initial PR head: web CI passed; API typecheck/tests/migrations/Worker dry-run passed; API dependency audit failed on the above transitive `ws` advisory.
-- Latest formatted commit CI was pending at the time of this ledger update. Do not record Go tests/vet as passed until latest-head job reports success.
+- Latest formatted commit `504b127fe3d5961506658e42734bb4064da19ebc` passed Go Runner CI: gofmt, `go vet ./...`, and `go test -race -cover ./...`; protocol package coverage 89.7%. The subsequent API dependency-only change does not alter Go source.
 - Go vulnerability scan, secret scan and Trivy scan passed on the initial PR head; latest-head reruns must be checked.
 
 ### Next action
