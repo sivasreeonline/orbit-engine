@@ -22,6 +22,9 @@
     "@types/pg": "8.23.1",
     "typescript": "7.0.2",
     "vitest": "5.1.0",
-    "wrangler": "4.158.0"
+    "wrangler": "4.170.0"
+  },
+  "overrides": {
+    "ws": "8.23.0"
   }
 }

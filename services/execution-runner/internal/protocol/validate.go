@@ -10,13 +10,16 @@ import (
 var ErrInvalidRequest = errors.New("invalid execution request")
 
 func (request ExecutionRequest) Validate() error {
-	if request.ProtocolVersion != "v1" {
-		return fieldError("protocolVersion", "must be v1")
+	if request.ProtocolVersion != "v2" {
+		return fieldError("protocolVersion", "must be v2")
 	}
 	if err := validateOpaqueID("executionId", request.ExecutionID); err != nil {
 		return err
 	}
 	if err := validateOpaqueID("attemptId", request.AttemptID); err != nil {
+		return err
+	}
+	if err := validateOpaqueID("correlationId", request.CorrelationID); err != nil {
 		return err
 	}
 	if err := validateOpaqueID("problemVersionId", request.ProblemVersionID); err != nil {
@@ -26,6 +29,9 @@ func (request ExecutionRequest) Validate() error {
 		return err
 	}
 	if err := validateOpaqueID("testBundleId", request.TestBundleID); err != nil {
+		return err
+	}
+	if err := validateOpaqueID("cancellationRef", request.CancellationRef); err != nil {
 		return err
 	}
 
@@ -38,10 +44,17 @@ func (request ExecutionRequest) Validate() error {
 	if !isBoundedToken(request.RuntimeVersion, 1, 32) {
 		return fieldError("runtimeVersion", "must contain 1 to 32 non-whitespace characters")
 	}
-
-	digest, err := hex.DecodeString(request.SourceSHA256)
-	if err != nil || len(digest) != 32 {
-		return fieldError("sourceSha256", "must be a 64-character hexadecimal SHA-256 digest")
+	if err := validateSHA256Digest("runtimeImageDigest", request.RuntimeImageDigest, true); err != nil {
+		return err
+	}
+	if err := validateSHA256Digest("sourceSha256", request.SourceSHA256, false); err != nil {
+		return err
+	}
+	if request.ComparisonPolicy != ComparisonPolicyExactBytes {
+		return fieldError("comparisonPolicy", "must be EXACT_BYTES")
+	}
+	if request.DeadlineUnixMillis <= 0 {
+		return fieldError("deadlineUnixMillis", "must be a positive Unix timestamp in milliseconds")
 	}
 
 	if request.Limits.CPUQuotaMillis <= 0 {
@@ -59,7 +72,65 @@ func (request ExecutionRequest) Validate() error {
 	if request.Limits.OutputBytes <= 0 {
 		return fieldError("limits.outputBytes", "must be positive")
 	}
+	if request.Limits.FilesystemBytes <= 0 {
+		return fieldError("limits.filesystemBytes", "must be positive")
+	}
+	if request.Limits.FilesystemInodes <= 0 {
+		return fieldError("limits.filesystemInodes", "must be positive")
+	}
 
+	return nil
+}
+
+// ValidateAgainstPolicy checks the structurally valid request against maxima
+// supplied by trusted server-side policy. Student input must never choose the
+// maximum policy itself.
+func (request ExecutionRequest) ValidateAgainstPolicy(maximum ResourceLimits) error {
+	if err := request.Validate(); err != nil {
+		return err
+	}
+
+	limits := []struct {
+		field string
+		value int64
+		max   int64
+	}{
+		{"cpuQuotaMillis", request.Limits.CPUQuotaMillis, maximum.CPUQuotaMillis},
+		{"memoryBytes", request.Limits.MemoryBytes, maximum.MemoryBytes},
+		{"wallTimeMillis", request.Limits.WallTimeMillis, maximum.WallTimeMillis},
+		{"processLimit", request.Limits.ProcessLimit, maximum.ProcessLimit},
+		{"outputBytes", request.Limits.OutputBytes, maximum.OutputBytes},
+		{"filesystemBytes", request.Limits.FilesystemBytes, maximum.FilesystemBytes},
+		{"filesystemInodes", request.Limits.FilesystemInodes, maximum.FilesystemInodes},
+	}
+
+	for _, limit := range limits {
+		if limit.max <= 0 {
+			return fieldError("policy.limits."+limit.field, "must be positive")
+		}
+		if limit.value > limit.max {
+			return fieldError("limits."+limit.field, "exceeds trusted policy maximum")
+		}
+	}
+	return nil
+}
+
+func validateSHA256Digest(field string, value string, requirePrefix bool) error {
+	digestValue := value
+	if requirePrefix {
+		const prefix = "sha256:"
+		if !strings.HasPrefix(value, prefix) {
+			return fieldError(field, "must use the sha256:<64 lowercase hexadecimal characters> format")
+		}
+		digestValue = strings.TrimPrefix(value, prefix)
+	}
+	if len(digestValue) != 64 || strings.ToLower(digestValue) != digestValue {
+		return fieldError(field, "must be a 64-character lowercase hexadecimal SHA-256 digest")
+	}
+	digest, err := hex.DecodeString(digestValue)
+	if err != nil || len(digest) != 32 {
+		return fieldError(field, "must be a 64-character lowercase hexadecimal SHA-256 digest")
+	}
 	return nil
 }
 
